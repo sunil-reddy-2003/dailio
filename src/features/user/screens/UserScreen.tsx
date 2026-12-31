@@ -385,7 +385,7 @@ export default function UserScreen({
       category: "diary",
       title: "Diary",
       value: String(details.diary.totalEntries),
-      subtitle: "Pending encryption",
+      subtitle: details.diary.writtenToday ? "Written today" : "Not written today",
       fullWidth: true,
     },
   ];
@@ -507,7 +507,7 @@ export default function UserScreen({
               Import guest workspace?
             </Text>
             <Text className="mt-1 text-[12px] leading-4" style={{ color: theme.muted }}>
-              Copy guest tasks, goals, and streaks into your signed-in account without deleting guest data.
+              Copy guest tasks, goals, streaks, and diary entries into your signed-in account without deleting guest data.
             </Text>
             <View className="mt-3 flex-row gap-2.5">
               <Pressable

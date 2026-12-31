@@ -50,19 +50,19 @@ interface LeafProps {
 
 function CalendarLeaf({ date, isSelected, isToday, isPast, onPress }: LeafProps) {
   const theme = useTheme();
-  const width = isSelected ? 56 : 45;
-  const height = isSelected ? 66 : 53;
-  const ringW = isSelected ? 4.5 : 3.6;
-  const ringH = isSelected ? 10 : 8;
+  const width = isSelected ? 48 : 39;
+  const height = isSelected ? 56 : 46;
+  const ringW = isSelected ? 4 : 3.2;
+  const ringH = isSelected ? 8.5 : 7;
   const ringTop = 1;
   const ringRx = ringW / 2;
-  const stroke = isSelected ? 2.6 : 2.1;
-  const bodyTop = isSelected ? 6 : 5;
+  const stroke = isSelected ? 2.3 : 1.9;
+  const bodyTop = isSelected ? 5 : 4.5;
   const bodyH = height - bodyTop - stroke / 2;
   const bodyW = width - stroke;
   const bodyX = stroke / 2;
-  const radius = isSelected ? 7.5 : 6;
-  const headerBandH = isSelected ? 11 : 9;
+  const radius = isSelected ? 6.5 : 5.5;
+  const headerBandH = isSelected ? 9.5 : 8;
   const ringLeftX = width * 0.25 - ringW / 2;
   const ringRightX = width * 0.75 - ringW / 2;
 
@@ -183,10 +183,10 @@ function CalendarLeaf({ date, isSelected, isToday, isPast, onPress }: LeafProps)
           style={{
             width: "100%",
             textAlign: "center",
-            fontSize: isSelected ? 10.5 : 8.5,
+            fontSize: isSelected ? 9.5 : 7.5,
             fontWeight: "600",
             color: colors.weekday,
-            lineHeight: isSelected ? 12 : 10,
+            lineHeight: isSelected ? 11 : 9,
             includeFontPadding: false,
           }}
         >
@@ -197,10 +197,10 @@ function CalendarLeaf({ date, isSelected, isToday, isPast, onPress }: LeafProps)
           style={{
             width: "100%",
             textAlign: "center",
-            fontSize: isSelected ? 21 : 16.5,
+            fontSize: isSelected ? 18 : 14.5,
             fontWeight: "800",
             color: colors.day,
-            lineHeight: isSelected ? 24 : 19,
+            lineHeight: isSelected ? 20.5 : 16.5,
             marginTop: isSelected ? 1 : 0.5,
             includeFontPadding: false,
           }}

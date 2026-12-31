@@ -397,13 +397,13 @@ const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);  useEffec
     case "diary": {
       title = "Diary";
       heroValue = String(details.diary.totalEntries);
-      heroSubtitle = "entries";
+      heroSubtitle = details.diary.totalEntries === 1 ? "entry" : "entries";
       tiles = [
         { label: "Saved entries", value: String(details.diary.totalEntries) },
-        { label: "Status", value: "Locked" },
+        { label: "Today", value: details.diary.writtenToday ? "Saved" : "Not yet" },
       ];
-      recent = [];
-      emptyRecent = "Pending encryption design.";
+      recent = details.diary.recent;
+      emptyRecent = "No diary entries yet.";
       Icon = BookOpen;
       break;
     }

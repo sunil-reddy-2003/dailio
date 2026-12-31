@@ -78,6 +78,15 @@ function AppShell() {
     };
   }, []);
   const userBackHandlerRef = useRef<(() => boolean) | null>(null);
+  const diaryBackHandlerRef = useRef<(() => boolean) | null>(null);
+  const [diaryEditorOpen, setDiaryEditorOpen] = useState(false);
+  const [diaryVersion, setDiaryVersion] = useState(0);
+  const handleDiaryEntrySaved = useCallback(() => {
+    setDiaryVersion((v) => v + 1);
+  }, []);
+  const registerDiaryBackHandler = useCallback((handler: (() => boolean) | null) => {
+    diaryBackHandlerRef.current = handler;
+  }, []);
   const registerUserBackHandler = useCallback((handler: (() => boolean) | null) => {
     userBackHandlerRef.current = handler;
   }, []);
@@ -307,6 +316,9 @@ function AppShell() {
         closeGoalComposer();
         return true;
       }
+      if (tab === "diary" && diaryBackHandlerRef.current?.()) {
+        return true;
+      }
       if (tab === "user" && userBackHandlerRef.current?.()) {
         return true;
       }
@@ -482,7 +494,8 @@ function AppShell() {
     keyboardVisible ||
       (dailyComposer && tab === "tasks") ||
       (homeComposerOpen && tab === "home") ||
-      (goalComposer && tab === "goals"),
+      (goalComposer && tab === "goals") ||
+      (diaryEditorOpen && tab === "diary"),
   );
 
   return <GestureHandlerRootView style={{ flex: 1, backgroundColor: theme.surface }}>
@@ -529,14 +542,19 @@ function AppShell() {
           ) : null}
           {mountedTabs.has("diary") ? (
             <TabLayer active={tab === "diary"}>
-              <DiaryScreen />
+              <DiaryScreen
+                key={`diary-${accountVersion}`}
+                onEditorOpenChange={setDiaryEditorOpen}
+                onRegisterBackHandler={registerDiaryBackHandler}
+                onEntrySaved={handleDiaryEntrySaved}
+              />
             </TabLayer>
           ) : null}
           {mountedTabs.has("user") ? (
             <TabLayer active={tab === "user"}>
               <UserScreen
                 active={tab === "user"}
-                statsRefreshKey={accountVersion + tasks.length + goals.length + streaks.length}
+                statsRefreshKey={accountVersion + tasks.length + goals.length + streaks.length + diaryVersion}
                 onAuthNavigateHome={(message) => {
                   handleSelectTab("home");
                   if (message) showHomeToast(message);

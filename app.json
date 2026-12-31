@@ -6,6 +6,11 @@
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
+    "splash": {
+      "image": "./assets/splash.png",
+      "resizeMode": "cover",
+      "backgroundColor": "#B9CABE"
+    },
     "userInterfaceStyle": "light",
     "ios": {
       "supportsTablet": true
@@ -14,7 +19,7 @@
       "package": "com.dailio.mobile",
       "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
-        "backgroundColor": "#203D43",
+        "backgroundColor": "#B9CABE",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
@@ -29,7 +34,8 @@
       "expo-status-bar",
       "./plugins/withArm64",
       "./plugins/withWidgetIcons",
-      "./plugins/withIndividualGoalWidgets"
+      "./plugins/withIndividualGoalWidgets",
+      "expo-font"
     ],
     "extra": {
       "eas": {

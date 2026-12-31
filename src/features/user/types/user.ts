@@ -114,6 +114,7 @@ export interface DetailedActivityStats {
   };
   diary: {
     totalEntries: number;
+    writtenToday: boolean;
     recent: ActivityRecentItem[];
   };
 }

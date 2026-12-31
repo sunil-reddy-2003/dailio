@@ -3,6 +3,7 @@ import { getCommonTasksActivitySummary } from "../../commonTasks/data/commonTask
 import { getDailyTasksActivitySummary } from "../../dailyTasks/data/dailyTasks";
 import { getGoalsActivitySummary } from "../../countdownGoals/data/goals";
 import { getStreaksActivitySummary } from "../../countdownGoals/data/streaks";
+import { getDiaryActivitySummary } from "../../diary/data/diaryStore";
 import { DetailedActivityStats } from "../types/user";
 
 function readLiveDetailedStats(ownerId: string): DetailedActivityStats {
@@ -11,8 +12,7 @@ function readLiveDetailedStats(ownerId: string): DetailedActivityStats {
     commonTasks: getCommonTasksActivitySummary(ownerId),
     goals: getGoalsActivitySummary(ownerId),
     streaks: getStreaksActivitySummary(ownerId),
-    // Diary persistence is not implemented yet (pending encryption design).
-    diary: { totalEntries: 0, recent: [] },
+    diary: getDiaryActivitySummary(ownerId),
   };
 }
 

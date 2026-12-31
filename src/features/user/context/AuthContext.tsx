@@ -20,6 +20,11 @@ import {
   setStreaksOwner,
 } from "../../countdownGoals/data/streaks";
 import {
+  hasGuestDiaryEntries,
+  migrateGuestDiaryEntriesToOwner,
+  setDiaryOwner,
+} from "../../diary/data/diaryStore";
+import {
   changeAccountPassword,
   isRemoteAuthConfigured,
   loadPreferencesForOwner,
@@ -84,6 +89,7 @@ function applyDataOwner(nextOwnerId: string): void {
   setCommonTasksOwner(safeId);
   setGoalsOwner(safeId);
   setStreaksOwner(safeId);
+  setDiaryOwner(safeId);
 }
 
 function checkHasGuestData(): boolean {
@@ -91,7 +97,8 @@ function checkHasGuestData(): boolean {
     hasGuestDailyTasks() ||
     hasGuestCommonTasks() ||
     hasGuestGoals() ||
-    hasGuestStreaks()
+    hasGuestStreaks() ||
+    hasGuestDiaryEntries()
   );
 }
 
@@ -264,7 +271,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       migrateGuestDailyTasksToOwner(session.user.id) +
       migrateGuestCommonTasksToOwner(session.user.id) +
       migrateGuestGoalsToOwner(session.user.id) +
-      migrateGuestStreaksToOwner(session.user.id);
+      migrateGuestStreaksToOwner(session.user.id) +
+      migrateGuestDiaryEntriesToOwner(session.user.id);
     setGuestMigrationDismissed(true);
     setAccountVersion((v) => v + 1);
     return count;

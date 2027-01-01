@@ -6,11 +6,6 @@
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "splash": {
-      "image": "./assets/splash.png",
-      "resizeMode": "cover",
-      "backgroundColor": "#B9CABE"
-    },
     "userInterfaceStyle": "light",
     "ios": {
       "supportsTablet": true
@@ -35,7 +30,16 @@
       "./plugins/withArm64",
       "./plugins/withWidgetIcons",
       "./plugins/withIndividualGoalWidgets",
-      "expo-font"
+      "expo-font",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 288,
+          "resizeMode": "contain",
+          "backgroundColor": "#B9CABE"
+        }
+      ]
     ],
     "extra": {
       "eas": {

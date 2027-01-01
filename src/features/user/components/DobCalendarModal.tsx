@@ -264,9 +264,9 @@ function DobCalendarContent({
                     </Text>
                     <Text className="mt-0.5 text-[10px]" style={{ color: theme.muted }}>
                       {calendarView === "years"
-                        ? "Swipe or tap a year"
+                        ? "Swipe or select a year"
                         : calendarView === "months"
-                          ? "Tap a month"
+                          ? "Select a month"
                           : "Tap month–year to pick year"}
                     </Text>
                   </Pressable>
@@ -393,7 +393,7 @@ function DobCalendarContent({
                         {["S", "M", "T", "W", "T", "F", "S"].map((day, index) => (
                           <Text
                             key={`${day}-${index}`}
-                            className="py-2 text-center text-[10px] font-bold"
+                            className="py-2 text-center text-[11px] font-extrabold"
                             style={{ flex: 1, color: index === 0 ? "#B24C43" : theme.muted }}
                           >
                             {day}

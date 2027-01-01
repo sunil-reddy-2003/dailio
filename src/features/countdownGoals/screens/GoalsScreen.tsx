@@ -379,22 +379,34 @@ export default function GoalsScreen({
             <View style={{ width: pagerWidth, flex: 1 }}>
               {goalsLoading ? (
                 <View className="flex-1 items-center justify-center">
-                  <ActivityIndicator color="#203D43" size="large" />
+                  <ActivityIndicator color={theme.charcoal} size="large" />
                 </View>
               ) : goalsError ? (
                 <View className="flex-1 items-center justify-center px-8">
-                  <Text className="text-center text-sm text-muted">{goalsError}</Text>
-                  <Pressable className="mt-3 rounded-xl bg-emerald px-4 py-3" onPress={() => void refreshGoals()}>
-                    <Text className="text-xs font-bold text-leaf">Try again</Text>
+                  <Text className="text-center text-sm" style={{ color: theme.muted }}>{goalsError}</Text>
+                  <Pressable
+                    className="mt-3 rounded-xl px-4 py-3"
+                    style={{ backgroundColor: theme.charcoal }}
+                    onPress={() => void refreshGoals()}
+                  >
+                    <Text className="text-xs font-bold" style={{ color: theme.surface }}>Try again</Text>
                   </Pressable>
                 </View>
               ) : goals.length === 0 ? (
                 <View className="flex-1 items-center justify-center px-8 pb-24">
-                  <View className="mb-4 h-16 w-16 items-center justify-center rounded-[22px] bg-leaf">
-                    <Target size={26} color="#203D43" />
+                  <View
+                    className="mb-4 h-16 w-16 items-center justify-center rounded-[22px]"
+                    style={{ backgroundColor: theme.mid }}
+                  >
+                    <Target size={26} color={theme.charcoal} />
                   </View>
-                  <Text className="text-center text-[19px] font-extrabold text-emerald">Choose a direction</Text>
-                  <Text className="mt-2 max-w-[270px] text-center text-[13px] leading-5 text-muted">
+                  <Text className="text-center text-[19px] font-extrabold" style={{ color: theme.ink }}>
+                    Choose a direction
+                  </Text>
+                  <Text
+                    className="mt-2 max-w-[270px] text-center text-[13px] leading-5"
+                    style={{ color: theme.muted }}
+                  >
                     Create a goal you care about. It decrements once per day automatically.
                   </Text>
                 </View>
@@ -417,22 +429,34 @@ export default function GoalsScreen({
             <View style={{ width: pagerWidth, flex: 1 }}>
               {streaksLoading ? (
                 <View className="flex-1 items-center justify-center">
-                  <ActivityIndicator color="#203D43" size="large" />
+                  <ActivityIndicator color={theme.charcoal} size="large" />
                 </View>
               ) : streaksError ? (
                 <View className="flex-1 items-center justify-center px-8">
-                  <Text className="text-center text-sm text-muted">{streaksError}</Text>
-                  <Pressable className="mt-3 rounded-xl bg-emerald px-4 py-3" onPress={() => void refreshStreaks()}>
-                    <Text className="text-xs font-bold text-leaf">Try again</Text>
+                  <Text className="text-center text-sm" style={{ color: theme.muted }}>{streaksError}</Text>
+                  <Pressable
+                    className="mt-3 rounded-xl px-4 py-3"
+                    style={{ backgroundColor: theme.charcoal }}
+                    onPress={() => void refreshStreaks()}
+                  >
+                    <Text className="text-xs font-bold" style={{ color: theme.surface }}>Try again</Text>
                   </Pressable>
                 </View>
               ) : sortedStreaks.length === 0 ? (
                 <View className="flex-1 items-center justify-center px-8 pb-24">
-                  <View className="mb-4 h-16 w-16 items-center justify-center rounded-[22px] bg-leaf">
-                    <Flame size={26} color="#203D43" />
+                  <View
+                    className="mb-4 h-16 w-16 items-center justify-center rounded-[22px]"
+                    style={{ backgroundColor: theme.mid }}
+                  >
+                    <Flame size={26} color={theme.charcoal} />
                   </View>
-                  <Text className="text-center text-[19px] font-extrabold text-emerald">Build a daily streak</Text>
-                  <Text className="mt-2 max-w-[270px] text-center text-[13px] leading-5 text-muted">
+                  <Text className="text-center text-[19px] font-extrabold" style={{ color: theme.ink }}>
+                    Build a daily streak
+                  </Text>
+                  <Text
+                    className="mt-2 max-w-[270px] text-center text-[13px] leading-5"
+                    style={{ color: theme.muted }}
+                  >
                     Starts at 0. Tap once a day to grow your streak—miss a day and it resets to 0.
                   </Text>
                 </View>

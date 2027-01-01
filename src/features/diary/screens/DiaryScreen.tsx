@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Modal, Pressable, Text, View } from "react-native";
+import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { Gesture, GestureDetector, GestureHandlerRootView } from "react-native-gesture-handler";
 import Animated, {
   Easing,
@@ -9,28 +9,56 @@ import Animated, {
   withSpring,
   withTiming,
 } from "react-native-reanimated";
-import { BookLock, CheckCircle2, ChevronLeft, ChevronRight, Plus, Sparkles } from "lucide-react-native";
+import {
+  BookLock,
+  BookOpen,
+  CalendarDays,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Lock,
+  LockOpen,
+  Pencil,
+  Plus,
+  X,
+} from "lucide-react-native";
 import CalendarButton from "../../../components/CalendarButton";
 import RefreshButton from "../../../components/RefreshButton";
 import ScreenHeader from "../../../components/ScreenHeader";
 import { hexToRgba } from "../../../theme/themes";
 import { useTheme } from "../../../theme/useTheme";
+import { useAuth } from "../../user/context/AuthContext";
 import DiaryEditorOverlay from "../components/DiaryEditorOverlay";
-import { getDiaryEntry, listDiaryEntryDates, saveDiaryEntry } from "../data/diaryStore";
+import {
+  clearDiaryPasscode,
+  deleteDiaryEntry,
+  DiaryEntryMeta,
+  getDiaryEntry,
+  hasDiaryPasscode,
+  listDiaryEntryMetas,
+  saveDiaryEntry,
+  setDiaryPasscode,
+  verifyDiaryPasscode,
+} from "../data/diaryStore";
 import { DiaryEntry } from "../types/diary";
+import { formatDiaryHeaderDate, formatSavedTime, toDiaryDateKey } from "../utils/diaryDate";
 
 const WEEKDAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
 const MONTH_LABELS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] as const;
 const CALENDAR_BODY_HEIGHT = 298;
 
-function toDateKey(date: Date): string {
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+function shiftDate(date: Date, days: number): Date {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate() + days);
 }
 
 function getWeekDates(anchor: Date): Date[] {
   const start = new Date(anchor.getFullYear(), anchor.getMonth(), anchor.getDate() - anchor.getDay());
   return Array.from({ length: 7 }, (_, i) => new Date(start.getFullYear(), start.getMonth(), start.getDate() + i));
 }
+
+type ActiveViewer = { dateKey: string; readOnly: boolean };
+type PendingOpen = ActiveViewer | null;
+type LockModalMode = "setup" | "unlock" | "manage" | "remove" | null;
 
 interface DiaryScreenProps {
   onEditorOpenChange?: (open: boolean) => void;
@@ -44,6 +72,7 @@ export default function DiaryScreen({
   onEntrySaved,
 }: DiaryScreenProps = {}) {
   const theme = useTheme();
+  const { accountVersion } = useAuth();
   const [selectedDate, setSelectedDate] = useState(() => new Date());
   const [calendarVisible, setCalendarVisible] = useState(false);
   const [calendarView, setCalendarView] = useState<"days" | "years" | "months">("days");
@@ -51,44 +80,105 @@ export default function DiaryScreen({
   const [calendarMonth, setCalendarMonth] = useState(
     () => new Date(new Date().getFullYear(), new Date().getMonth(), 1),
   );
-  const [editorOpen, setEditorOpen] = useState(false);
+  const [activeViewer, setActiveViewer] = useState<ActiveViewer | null>(null);
   const [entryVersion, setEntryVersion] = useState(0);
+
+  const [passcodeConfigured, setPasscodeConfigured] = useState(() => hasDiaryPasscode());
+  const [locked, setLocked] = useState(() => hasDiaryPasscode());
+  const [lockModal, setLockModal] = useState<LockModalMode>(null);
+  const [passcodeDraft, setPasscodeDraft] = useState("");
+  const [passcodeConfirm, setPasscodeConfirm] = useState("");
+  const [lockError, setLockError] = useState<string | null>(null);
+  const pendingOpenRef = useRef<PendingOpen>(null);
+
   const editorCloseRef = useRef<(() => void) | null>(null);
   const registerEditorCloseHandler = useCallback((handler: (() => void) | null) => {
     editorCloseRef.current = handler;
   }, []);
 
-  const todayKey = toDateKey(new Date());
-  const selectedKey = toDateKey(selectedDate);
+  useEffect(() => {
+    const hasCode = hasDiaryPasscode();
+    setPasscodeConfigured(hasCode);
+    setLocked(hasCode);
+    setActiveViewer(null);
+    setLockModal(null);
+    setEntryVersion((v) => v + 1);
+  }, [accountVersion]);
+
+  const editorOpen = activeViewer !== null;
+  const todayKey = toDiaryDateKey(new Date());
+  const selectedKey = toDiaryDateKey(selectedDate);
   const isToday = selectedKey === todayKey;
+  const isFuture = selectedKey > todayKey;
   const weekDates = useMemo(() => getWeekDates(selectedDate), [selectedDate]);
-  const entryDates = useMemo(() => {
+  const entryMetas = useMemo<DiaryEntryMeta[]>(() => {
     void entryVersion;
-    return new Set(listDiaryEntryDates());
+    return listDiaryEntryMetas();
   }, [entryVersion]);
-  const selectedHasEntry = entryDates.has(selectedKey);
-  const todayEntry = useMemo(() => {
+  const entryDates = useMemo(() => new Set(entryMetas.map((m) => m.date)), [entryMetas]);
+  const selectedMeta = useMemo(
+    () => entryMetas.find((m) => m.date === selectedKey) ?? null,
+    [entryMetas, selectedKey],
+  );
+  const selectedHasEntry = selectedMeta !== null;
+  const selectedHeaderDate = useMemo(() => formatDiaryHeaderDate(selectedKey), [selectedKey]);
+  const activeEntry = useMemo(() => {
     void entryVersion;
-    return editorOpen ? getDiaryEntry(todayKey) : null;
-  }, [editorOpen, entryVersion, todayKey]);
+    return activeViewer ? getDiaryEntry(activeViewer.dateKey) : null;
+  }, [activeViewer, entryVersion]);
   const headerSubtitle = selectedDate.toLocaleDateString("en-IN", { month: "long", year: "numeric" });
+
+  const formatMetaParts = useCallback((meta: DiaryEntryMeta): string => {
+    const parts: string[] = [];
+    const timeLabel = formatSavedTime(meta.updatedAt);
+    if (timeLabel) parts.push(timeLabel);
+    if (meta.photoCount > 0) {
+      parts.push(`${meta.photoCount} ${meta.photoCount === 1 ? "photo" : "photos"}`);
+    }
+    if (meta.stickerCount > 0) {
+      parts.push(`${meta.stickerCount} ${meta.stickerCount === 1 ? "sticker" : "stickers"}`);
+    }
+    return parts.join(" · ");
+  }, []);
+
+  const metaSummary = useMemo(
+    () => (selectedMeta ? formatMetaParts(selectedMeta) : ""),
+    [formatMetaParts, selectedMeta],
+  );
 
   useEffect(() => {
     onEditorOpenChange?.(editorOpen);
   }, [editorOpen, onEditorOpenChange]);
 
+  const closeLockModal = useCallback(() => {
+    setLockModal(null);
+    setPasscodeDraft("");
+    setPasscodeConfirm("");
+    setLockError(null);
+    pendingOpenRef.current = null;
+  }, []);
+
   useEffect(() => {
     if (!onRegisterBackHandler) return;
     onRegisterBackHandler(() => {
+      if (lockModal !== null) {
+        closeLockModal();
+        return true;
+      }
+      if (calendarVisible) {
+        setCalendarVisible(false);
+        setCalendarView("days");
+        return true;
+      }
       if (editorOpen) {
         if (editorCloseRef.current) editorCloseRef.current();
-        else setEditorOpen(false);
+        else setActiveViewer(null);
         return true;
       }
       return false;
     });
     return () => onRegisterBackHandler(null);
-  }, [editorOpen, onRegisterBackHandler]);
+  }, [calendarVisible, closeLockModal, editorOpen, lockModal, onRegisterBackHandler]);
 
   const goToToday = useCallback(() => {
     const today = new Date();
@@ -96,13 +186,32 @@ export default function DiaryScreen({
     setCalendarMonth(new Date(today.getFullYear(), today.getMonth(), 1));
   }, []);
 
-  const openEditor = useCallback(() => {
+  const requestOpenViewer = useCallback(
+    (target: ActiveViewer) => {
+      if (passcodeConfigured && locked) {
+        pendingOpenRef.current = target;
+        setPasscodeDraft("");
+        setLockError(null);
+        setLockModal("unlock");
+        return;
+      }
+      setActiveViewer(target);
+    },
+    [locked, passcodeConfigured],
+  );
+
+  const openTodayEditor = useCallback(() => {
     if (!isToday) return;
-    setEditorOpen(true);
-  }, [isToday]);
+    requestOpenViewer({ dateKey: todayKey, readOnly: false });
+  }, [isToday, requestOpenViewer, todayKey]);
+
+  const openSelectedReader = useCallback(() => {
+    if (!selectedHasEntry) return;
+    requestOpenViewer({ dateKey: selectedKey, readOnly: isToday ? false : true });
+  }, [isToday, requestOpenViewer, selectedHasEntry, selectedKey]);
 
   const closeEditor = useCallback(() => {
-    setEditorOpen(false);
+    setActiveViewer(null);
   }, []);
 
   const handleSaveEntry = useCallback(
@@ -114,9 +223,65 @@ export default function DiaryScreen({
     [onEntrySaved],
   );
 
+  const handleDeleteEntry = useCallback(
+    (targetDateKey: string) => {
+      deleteDiaryEntry(targetDateKey);
+      setEntryVersion((v) => v + 1);
+      onEntrySaved?.();
+    },
+    [onEntrySaved],
+  );
+
+  const handleLockButtonPress = useCallback(() => {
+    setPasscodeDraft("");
+    setPasscodeConfirm("");
+    setLockError(null);
+    pendingOpenRef.current = null;
+    if (!passcodeConfigured) setLockModal("setup");
+    else if (locked) setLockModal("unlock");
+    else setLockModal("manage");
+  }, [locked, passcodeConfigured]);
+
+  const handleSetupPasscode = () => {
+    const code = passcodeDraft.trim();
+    if (code.length < 4) {
+      setLockError("Use at least 4 characters.");
+      return;
+    }
+    if (code !== passcodeConfirm.trim()) {
+      setLockError("Passcodes do not match.");
+      return;
+    }
+    setDiaryPasscode(code);
+    setPasscodeConfigured(true);
+    setLocked(true);
+    closeLockModal();
+  };
+
+  const handleUnlock = () => {
+    if (!verifyDiaryPasscode(passcodeDraft)) {
+      setLockError("Incorrect passcode.");
+      return;
+    }
+    setLocked(false);
+    const pending = pendingOpenRef.current;
+    closeLockModal();
+    if (pending) setActiveViewer(pending);
+  };
+
+  const handleRemovePasscode = () => {
+    if (!verifyDiaryPasscode(passcodeDraft)) {
+      setLockError("Incorrect passcode.");
+      return;
+    }
+    clearDiaryPasscode();
+    setPasscodeConfigured(false);
+    setLocked(false);
+    closeLockModal();
+  };
+
   const openCalendar = useCallback(() => {
     setCalendarMonth(new Date(selectedDate.getFullYear(), selectedDate.getMonth(), 1));
-    setYearPageStart(selectedDate.getFullYear() - 4);
     setCalendarView("days");
     setCalendarVisible(true);
   }, [selectedDate]);
@@ -161,6 +326,50 @@ export default function DiaryScreen({
       shiftCalendarMonth(1);
     }
   };
+
+  const stepSelectedDate = useCallback((delta: number) => {
+    setSelectedDate((current) => shiftDate(current, delta));
+  }, []);
+
+  const daySwipeX = useSharedValue(0);
+  const daySwipeTriggered = useSharedValue(false);
+
+  const daySwipeGesture = useMemo(
+    () =>
+      Gesture.Pan()
+        .activeOffsetX([-14, 14])
+        .failOffsetY([-14, 14])
+        .onBegin(() => {
+          daySwipeTriggered.set(false);
+        })
+        .onUpdate((event) => {
+          daySwipeX.set(Math.max(-90, Math.min(90, event.translationX * 0.55)));
+        })
+        .onEnd((event) => {
+          const isQuickFlick = Math.abs(event.velocityX) > 260;
+          const isDrag = Math.abs(event.translationX) > 44;
+          if (isQuickFlick || isDrag) {
+            daySwipeTriggered.set(true);
+            const delta = (isQuickFlick ? event.velocityX : event.translationX) < 0 ? 1 : -1;
+            daySwipeX.set(delta > 0 ? 56 : -56);
+            daySwipeX.set(withSpring(0, { damping: 24, stiffness: 300, mass: 0.7 }));
+            runOnJS(stepSelectedDate)(delta);
+          } else {
+            daySwipeX.set(withSpring(0, { damping: 24, stiffness: 300, mass: 0.7 }));
+          }
+        })
+        .onFinalize(() => {
+          if (!daySwipeTriggered.get()) {
+            daySwipeX.set(withSpring(0, { damping: 24, stiffness: 300, mass: 0.7 }));
+          }
+        }),
+    [daySwipeTriggered, daySwipeX, stepSelectedDate],
+  );
+
+  const dayCardStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: daySwipeX.value }],
+    opacity: 1 - Math.min(0.28, Math.abs(daySwipeX.value) / 220),
+  }));
 
   const calendarReveal = useSharedValue(0);
   useEffect(() => {
@@ -250,6 +459,8 @@ export default function DiaryScreen({
     return weeks;
   }, [calendarMonth]);
 
+  const isLockedWithCode = passcodeConfigured && locked;
+
   return (
     <View className="flex-1">
       <ScreenHeader
@@ -257,21 +468,46 @@ export default function DiaryScreen({
         subtitle={headerSubtitle}
         right={
           <>
+            <Pressable
+              className="h-11 w-11 items-center justify-center rounded-2xl active:scale-95"
+              style={{ backgroundColor: hexToRgba(theme.surface, 0.48) }}
+              onPress={handleLockButtonPress}
+              accessibilityRole="button"
+              accessibilityLabel={
+                !passcodeConfigured
+                  ? "Set diary lock passcode"
+                  : locked
+                    ? "Unlock diary"
+                    : "Manage diary lock"
+              }
+            >
+              {isLockedWithCode ? (
+                <Lock size={17} color={theme.charcoal} strokeWidth={2.2} />
+              ) : (
+                <LockOpen size={17} color={theme.charcoal} strokeWidth={2} />
+              )}
+            </Pressable>
             <RefreshButton onPress={goToToday} />
             <CalendarButton onPress={openCalendar} />
           </>
         }
       />
 
-      {/* Minimal 7-day weekday strip (no angle braces, calendar icons, or pill containers) */}
+      {/* Minimal 7-day weekday strip with green (saved), red (missed/today empty), neutral (future) dots */}
       <View className="flex-row items-center px-4 pb-3 pt-1">
         {weekDates.map((date) => {
-          const key = toDateKey(date);
+          const key = toDiaryDateKey(date);
           const isTodayItem = key === todayKey;
           const isSelected = key === selectedKey;
+          const isFutureItem = key > todayKey;
           const hasEntry = entryDates.has(key);
           const weekdayLabel = WEEKDAY_LABELS[date.getDay()];
           const dayNumber = String(date.getDate()).padStart(2, "0");
+          const dotColor = hasEntry
+            ? "#2E9E5B"
+            : isFutureItem
+              ? hexToRgba(theme.muted, 0.28)
+              : "#D94B43";
 
           return (
             <Pressable
@@ -284,7 +520,7 @@ export default function DiaryScreen({
                 day: "numeric",
                 month: "long",
                 year: "numeric",
-              })}${isTodayItem ? ", today" : ""}${hasEntry ? ", entry saved" : ", no entry"}`}
+              })}${isTodayItem ? ", today" : ""}${hasEntry ? ", entry saved" : isFutureItem ? ", upcoming" : ", no entry"}`}
               style={{
                 flex: 1,
                 minHeight: 58,
@@ -324,7 +560,7 @@ export default function DiaryScreen({
                   width: 5,
                   height: 5,
                   borderRadius: 2.5,
-                  backgroundColor: hasEntry ? "#2E9E5B" : "#D94B43",
+                  backgroundColor: dotColor,
                 }}
               />
             </Pressable>
@@ -332,53 +568,189 @@ export default function DiaryScreen({
         })}
       </View>
 
-      {/* Main screen stays private: never renders entered diary text, images, or stickers */}
-      <View className="flex-1 items-center justify-center px-8 pb-20">
-        <View
-          className="mb-7 h-[92px] w-[92px] items-center justify-center rounded-[30px]"
-          style={theme.frostedCard}
+      {/* Main screen stays strictly private: never renders entered diary text, images, or stickers */}
+      <GestureDetector gesture={daySwipeGesture}>
+        <ScrollView
+          className="flex-1"
+          contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 4, paddingBottom: 120 }}
+          showsVerticalScrollIndicator={false}
         >
-          {selectedHasEntry ? (
-            <CheckCircle2 size={38} color="#2E9E5B" strokeWidth={1.8} />
-          ) : (
-            <BookLock size={38} color={theme.charcoal} strokeWidth={1.7} />
-          )}
-        </View>
-        <View
-          className="mb-3 flex-row items-center gap-1.5 rounded-full px-3 py-1.5"
-          style={{
-            backgroundColor: hexToRgba(theme.surface, 0.72),
-          }}
-        >
-          <Sparkles size={13} color={theme.charcoal} />
-          <Text className="text-[10px] font-bold uppercase tracking-wider" style={{ color: theme.charcoal }}>
-            {selectedHasEntry ? "Private entry saved" : "Made for your thoughts"}
-          </Text>
-        </View>
-        <Text className="text-center text-[23px] font-extrabold leading-7 tracking-tight" style={{ color: theme.ink }}>
-          {selectedHasEntry
-            ? isToday
-              ? "Today's page is saved."
-              : "Entry saved."
-            : isToday
-              ? "Write today's page."
-              : "No entry for this day."}
-        </Text>
-        <Text className="mt-3 max-w-[300px] text-center text-[14px] leading-[22px]" style={{ color: theme.charcoal }}>
-          {selectedHasEntry
-            ? isToday
-              ? "Your entry stays hidden here for privacy. Tap + to edit today's page."
-              : "Your private entry for this date is kept hidden here."
-            : isToday
-              ? "Tap + to open a private page with text formatting, photos, and stickers."
-              : "Only today's date can be edited with the + button."}
-        </Text>
-      </View>
+          <Animated.View style={dayCardStyle}>
+            <View
+              className="rounded-[22px] p-4"
+              style={{ backgroundColor: theme.cardBg }}
+            >
+              <View className="flex-row items-center justify-between gap-3">
+                <View className="min-w-0 flex-1 flex-row items-center gap-3">
+                  <View
+                    className="h-11 w-11 shrink-0 items-center justify-center rounded-[14px]"
+                    style={{ backgroundColor: hexToRgba(theme.mid, 0.72) }}
+                  >
+                    {selectedHasEntry ? (
+                      isLockedWithCode ? (
+                        <Lock size={20} color={theme.charcoal} strokeWidth={2.1} />
+                      ) : (
+                        <CheckCircle2 size={21} color="#2E9E5B" strokeWidth={2.1} />
+                      )
+                    ) : isFuture ? (
+                      <CalendarDays size={20} color={theme.charcoal} strokeWidth={2} />
+                    ) : (
+                      <BookLock size={20} color={theme.charcoal} strokeWidth={2} />
+                    )}
+                  </View>
+                  <View className="min-w-0 flex-1">
+                    <Text numberOfLines={1} className="text-[18px] font-bold leading-tight" style={{ color: theme.ink }}>
+                      {selectedHeaderDate.weekday}
+                    </Text>
+                    <Text numberOfLines={1} className="mt-0.5 text-[12px] font-medium" style={{ color: theme.muted }}>
+                      {selectedHeaderDate.dateLine}
+                    </Text>
+                  </View>
+                </View>
 
-      {/* Floating + button — visible ONLY for today's date */}
+                <View className="flex-row items-center gap-1.5">
+                  <View
+                    style={{
+                      width: 7,
+                      height: 7,
+                      borderRadius: 3.5,
+                      backgroundColor: selectedHasEntry
+                        ? "#2E9E5B"
+                        : isFuture
+                          ? hexToRgba(theme.muted, 0.35)
+                          : "#D94B43",
+                    }}
+                  />
+                  <Text className="text-[11.5px] font-bold" style={{ color: theme.muted }}>
+                    {selectedHasEntry
+                      ? isLockedWithCode
+                        ? "Locked"
+                        : "Saved"
+                      : isFuture
+                        ? "Upcoming"
+                        : "Empty"}
+                  </Text>
+                </View>
+              </View>
+
+              <Text className="mt-3 text-[13px] leading-5" style={{ color: theme.muted }}>
+                {selectedHasEntry
+                  ? [
+                      metaSummary ? `Saved at ${metaSummary}` : "Entry saved",
+                      isToday ? "hidden for privacy" : "read-only",
+                    ].join(" · ")
+                  : isToday
+                    ? "Tap + to write today's private page."
+                    : isFuture
+                      ? "Available to write when this day arrives."
+                      : "No entry recorded for this day."}
+              </Text>
+
+              {selectedHasEntry ? (
+                <Pressable
+                  onPress={openSelectedReader}
+                  accessibilityRole="button"
+                  accessibilityLabel={isToday ? "Open today's page" : "Read entry"}
+                  className="mt-3.5 flex-row items-center justify-center gap-2 rounded-2xl py-3 active:opacity-85"
+                  style={{ backgroundColor: theme.charcoal }}
+                >
+                  {isLockedWithCode ? (
+                    <Lock size={15} color={theme.surface} strokeWidth={2.2} />
+                  ) : (
+                    <BookOpen size={15} color={theme.surface} strokeWidth={2.2} />
+                  )}
+                  <Text className="text-[13px] font-bold" style={{ color: theme.surface }}>
+                    {isLockedWithCode
+                      ? "Unlock to open"
+                      : isToday
+                        ? "Open today's page"
+                        : "Read entry"}
+                  </Text>
+                </Pressable>
+              ) : null}
+            </View>
+          </Animated.View>
+
+          {entryMetas.length > 0 ? (
+            <View
+              className="mt-3 rounded-[22px] px-4 pb-2 pt-4"
+              style={{ backgroundColor: theme.cardBg }}
+            >
+              <View className="flex-row items-center justify-between pb-2">
+                <Text className="text-[17px] font-extrabold" style={{ color: theme.ink }}>
+                  Saved entries
+                </Text>
+                <Text className="text-[11.5px] font-semibold" style={{ color: theme.muted }}>
+                  {entryMetas.length}
+                </Text>
+              </View>
+              {entryMetas.map((meta, index) => {
+                const formatted = formatDiaryHeaderDate(meta.date);
+                const isItemToday = meta.date === todayKey;
+                const isItemSelected = meta.date === selectedKey;
+                const rowMeta = formatMetaParts(meta);
+                return (
+                  <Pressable
+                    key={meta.date}
+                    onPress={() => {
+                      const [y, m, d] = meta.date.split("-").map(Number);
+                      setSelectedDate(new Date(y, m - 1, d));
+                      requestOpenViewer({ dateKey: meta.date, readOnly: !isItemToday });
+                    }}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Open entry for ${formatted.weekday} ${formatted.dateLine}`}
+                    className="flex-row items-center justify-between py-3 active:opacity-65"
+                    style={
+                      index < entryMetas.length - 1
+                        ? { borderBottomWidth: 1, borderBottomColor: theme.divider }
+                        : undefined
+                    }
+                  >
+                    <View className="min-w-0 flex-1 flex-row items-center gap-3 pr-2">
+                      <View
+                        style={{
+                          width: 7,
+                          height: 7,
+                          borderRadius: 3.5,
+                          backgroundColor: isItemSelected ? theme.charcoal : "#2E9E5B",
+                        }}
+                      />
+                      <View className="min-w-0 flex-1">
+                        <Text
+                          numberOfLines={1}
+                          className="text-[14.5px] font-bold"
+                          style={{ color: theme.ink }}
+                        >
+                          {isItemToday ? "Today" : formatted.weekday} · {formatted.dateLine}
+                        </Text>
+                        {rowMeta ? (
+                          <Text
+                            numberOfLines={1}
+                            className="mt-0.5 text-[11.5px] font-medium"
+                            style={{ color: theme.muted }}
+                          >
+                            {rowMeta}
+                          </Text>
+                        ) : null}
+                      </View>
+                    </View>
+                    {isLockedWithCode ? (
+                      <Lock size={15} color={theme.muted} strokeWidth={2.1} />
+                    ) : (
+                      <ChevronRight size={18} color={theme.muted} strokeWidth={2.2} />
+                    )}
+                  </Pressable>
+                );
+              })}
+            </View>
+          ) : null}
+        </ScrollView>
+      </GestureDetector>
+
+      {/* Floating action button — visible ONLY for today's date */}
       {isToday && !editorOpen ? (
         <Pressable
-          onPress={openEditor}
+          onPress={openTodayEditor}
           accessibilityRole="button"
           accessibilityLabel={selectedHasEntry ? "Edit today's diary entry" : "New diary entry"}
           className="absolute right-5 h-14 w-14 items-center justify-center rounded-2xl active:scale-95"
@@ -392,22 +764,29 @@ export default function DiaryScreen({
             elevation: 6,
           }}
         >
-          <Plus size={24} color={theme.surface} strokeWidth={2.5} />
+          {selectedHasEntry ? (
+            <Pencil size={21} color={theme.surface} strokeWidth={2.3} />
+          ) : (
+            <Plus size={24} color={theme.surface} strokeWidth={2.5} />
+          )}
         </Pressable>
       ) : null}
 
-      {/* Full-screen center-out expanding entry editor page */}
-      {editorOpen ? (
+      {/* Full-screen center-out expanding entry editor or read-only viewer */}
+      {activeViewer ? (
         <DiaryEditorOverlay
-          key={todayKey}
-          dateKey={todayKey}
-          initialEntry={todayEntry}
+          key={`${activeViewer.dateKey}-${activeViewer.readOnly ? "ro" : "rw"}`}
+          dateKey={activeViewer.dateKey}
+          initialEntry={activeEntry}
+          readOnly={activeViewer.readOnly}
           onSave={handleSaveEntry}
+          onDelete={handleDeleteEntry}
           onClose={closeEditor}
           onRegisterCloseHandler={registerEditorCloseHandler}
         />
       ) : null}
 
+      {/* Calendar modal with saved entry indicator dots */}
       <Modal visible={calendarVisible} transparent animationType="fade" onRequestClose={closeCalendar}>
         <GestureHandlerRootView style={{ flex: 1 }}>
           <View className="flex-1 justify-center px-5" style={{ backgroundColor: "rgba(18, 18, 18, 0.45)" }}>
@@ -461,10 +840,10 @@ export default function DiaryScreen({
                       </Text>
                       <Text className="mt-0.5 text-[10px]" style={{ color: theme.muted }}>
                         {calendarView === "years"
-                          ? "Tap a year"
+                          ? "Select a year"
                           : calendarView === "months"
-                            ? "Tap a month"
-                            : "Select a date"}
+                            ? "Select a month"
+                            : "Green dot marks saved entry"}
                       </Text>
                     </Pressable>
                     <Pressable
@@ -561,7 +940,7 @@ export default function DiaryScreen({
                           {["S", "M", "T", "W", "T", "F", "S"].map((day, index) => (
                             <Text
                               key={`${day}-${index}`}
-                              className="py-2 text-center text-[10px] font-bold"
+                              className="py-2 text-center text-[11px] font-extrabold"
                               style={{ flex: 1, color: index === 0 ? "#B24C43" : theme.muted }}
                             >
                               {day}
@@ -574,16 +953,17 @@ export default function DiaryScreen({
                               if (day === null) {
                                 return <View key={`blank-${weekIndex}-${dayIndex}`} style={{ flex: 1, height: 44 }} />;
                               }
-                              const key = toDateKey(new Date(calendarMonth.getFullYear(), calendarMonth.getMonth(), day));
+                              const key = toDiaryDateKey(new Date(calendarMonth.getFullYear(), calendarMonth.getMonth(), day));
                               const selected = key === selectedKey;
                               const isSunday = dayIndex === 0;
+                              const hasEntry = entryDates.has(key);
                               return (
                                 <Pressable
                                   key={key}
                                   style={{ flex: 1, height: 44, alignItems: "center", justifyContent: "center" }}
                                   onPress={() => selectCalendarDate(day)}
                                   accessibilityRole="button"
-                                  accessibilityLabel={key}
+                                  accessibilityLabel={`${key}${hasEntry ? ", entry saved" : ""}`}
                                 >
                                   <View
                                     className="h-9 w-9 items-center justify-center rounded-full"
@@ -595,6 +975,18 @@ export default function DiaryScreen({
                                     >
                                       {day}
                                     </Text>
+                                    {hasEntry ? (
+                                      <View
+                                        style={{
+                                          position: "absolute",
+                                          bottom: 3,
+                                          width: 4,
+                                          height: 4,
+                                          borderRadius: 2,
+                                          backgroundColor: selected ? "#43C275" : "#2E9E5B",
+                                        }}
+                                      />
+                                    ) : null}
                                   </View>
                                 </Pressable>
                               );
@@ -629,6 +1021,161 @@ export default function DiaryScreen({
             </GestureDetector>
           </View>
         </GestureHandlerRootView>
+      </Modal>
+
+      {/* Optional in-memory session privacy lock modal */}
+      <Modal
+        visible={lockModal !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={closeLockModal}
+      >
+        <KeyboardAvoidingView
+          className="flex-1 items-center justify-center px-5"
+          style={{ backgroundColor: "rgba(18, 18, 18, 0.45)" }}
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
+        >
+          <Pressable
+            className="absolute inset-0"
+            onPress={closeLockModal}
+            accessibilityRole="button"
+            accessibilityLabel="Close lock dialog"
+          />
+          <View
+            className="w-full max-w-[340px] rounded-[26px] p-5"
+            style={{ backgroundColor: theme.surface }}
+          >
+            <View className="flex-row items-center justify-between gap-3">
+              <Text className="flex-1 text-[19px] font-extrabold" style={{ color: theme.ink }}>
+                {lockModal === "setup"
+                  ? "Set diary lock"
+                  : lockModal === "unlock"
+                    ? "Unlock diary"
+                    : lockModal === "remove"
+                      ? "Remove lock"
+                      : "Diary unlocked"}
+              </Text>
+              <Pressable
+                onPress={closeLockModal}
+                accessibilityRole="button"
+                accessibilityLabel="Close"
+                className="h-9 w-9 items-center justify-center rounded-xl active:opacity-70"
+                style={{ backgroundColor: theme.mid }}
+              >
+                <X size={18} color={theme.charcoal} strokeWidth={2.2} />
+              </Pressable>
+            </View>
+
+            {lockModal === "manage" ? (
+              <View className="mt-4 gap-2.5">
+                <Text className="mb-1 text-[13px] leading-5" style={{ color: theme.muted }}>
+                  Your diary is unlocked for this session. Lock it now or remove the passcode.
+                </Text>
+                <Pressable
+                  onPress={() => {
+                    setLocked(true);
+                    closeLockModal();
+                  }}
+                  className="flex-row items-center justify-center gap-2 rounded-2xl py-3.5 active:opacity-85"
+                  style={{ backgroundColor: theme.charcoal }}
+                >
+                  <Lock size={16} color={theme.surface} strokeWidth={2.2} />
+                  <Text className="text-[13.5px] font-bold" style={{ color: theme.surface }}>
+                    Lock now
+                  </Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => {
+                    setPasscodeDraft("");
+                    setLockError(null);
+                    setLockModal("remove");
+                  }}
+                  className="items-center rounded-2xl py-3 active:opacity-80"
+                  style={{ backgroundColor: "#F2D7D5" }}
+                >
+                  <Text className="text-[13px] font-bold" style={{ color: "#8F3D34" }}>
+                    Remove passcode
+                  </Text>
+                </Pressable>
+              </View>
+            ) : (
+              <View className="mt-3">
+                <Text className="text-[12.5px] leading-[18px]" style={{ color: theme.muted }}>
+                  {lockModal === "setup"
+                    ? "Session privacy lock for this app run (resets when the app restarts). Full encryption is planned separately."
+                    : lockModal === "remove"
+                      ? "Enter your current passcode to remove the diary lock."
+                      : "Enter your passcode to view or edit your diary page."}
+                </Text>
+
+                <TextInput
+                  autoFocus
+                  secureTextEntry
+                  value={passcodeDraft}
+                  onChangeText={(value) => {
+                    setPasscodeDraft(value);
+                    setLockError(null);
+                  }}
+                  placeholder={lockModal === "setup" ? "Passcode (min 4 characters)" : "Enter passcode"}
+                  placeholderTextColor={theme.slate}
+                  maxLength={12}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  className="mt-4 rounded-2xl border px-4 py-3 text-[15px] font-semibold"
+                  style={{ borderColor: theme.slate, backgroundColor: theme.surface, color: theme.ink }}
+                  accessibilityLabel="Diary passcode"
+                />
+
+                {lockModal === "setup" ? (
+                  <TextInput
+                    secureTextEntry
+                    value={passcodeConfirm}
+                    onChangeText={(value) => {
+                      setPasscodeConfirm(value);
+                      setLockError(null);
+                    }}
+                    placeholder="Confirm passcode"
+                    placeholderTextColor={theme.slate}
+                    maxLength={12}
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    className="mt-2.5 rounded-2xl border px-4 py-3 text-[15px] font-semibold"
+                    style={{ borderColor: theme.slate, backgroundColor: theme.surface, color: theme.ink }}
+                    accessibilityLabel="Confirm diary passcode"
+                  />
+                ) : null}
+
+                {lockError ? (
+                  <Text className="mt-2 text-[12px] font-semibold" style={{ color: "#8F3D34" }}>
+                    {lockError}
+                  </Text>
+                ) : null}
+
+                <Pressable
+                  onPress={
+                    lockModal === "setup"
+                      ? handleSetupPasscode
+                      : lockModal === "remove"
+                        ? handleRemovePasscode
+                        : handleUnlock
+                  }
+                  className="mt-4 items-center rounded-2xl py-3.5 active:opacity-85"
+                  style={{
+                    backgroundColor: lockModal === "remove" ? "#8F3D34" : theme.charcoal,
+                  }}
+                >
+                  <Text className="text-[13.5px] font-bold" style={{ color: theme.surface }}>
+                    {lockModal === "setup"
+                      ? "Enable lock"
+                      : lockModal === "remove"
+                        ? "Remove passcode"
+                        : "Unlock"}
+                  </Text>
+                </Pressable>
+              </View>
+            )}
+          </View>
+        </KeyboardAvoidingView>
       </Modal>
     </View>
   );

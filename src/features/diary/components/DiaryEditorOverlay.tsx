@@ -3,10 +3,11 @@ import { Alert, Keyboard, Platform, Pressable, ScrollView, Text, useWindowDimens
 import type { ComponentRef } from "react";
 import Animated, { Easing, runOnJS, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import * as ImagePicker from "expo-image-picker";
-import { Redo2, Undo, Undo2 } from "lucide-react-native";
+import { Eye, Redo, Trash2, Undo, Undo2 } from "lucide-react-native";
 import { hexToRgba } from "../../../theme/themes";
 import { DIARY_PAPER_THEME } from "../diaryPaperTheme";
 import { cloneDiaryBlock } from "../data/diaryStore";
+import { formatDiaryHeaderDate } from "../utils/diaryDate";
 import {
   DiaryBlock,
   DiaryEntry,
@@ -77,7 +78,9 @@ function toLines(block: DiaryTextBlock): DiaryTextBlock[] {
 interface DiaryEditorOverlayProps {
   dateKey: string;
   initialEntry: DiaryEntry | null;
+  readOnly?: boolean;
   onSave: (entry: DiaryEntry) => void;
+  onDelete?: (dateKey: string) => void;
   onClose: () => void;
   onRegisterCloseHandler?: (handler: (() => void) | null) => void;
 }
@@ -85,7 +88,9 @@ interface DiaryEditorOverlayProps {
 export default function DiaryEditorOverlay({
   dateKey,
   initialEntry,
+  readOnly = false,
   onSave,
+  onDelete,
   onClose,
   onRegisterCloseHandler,
 }: DiaryEditorOverlayProps) {
@@ -105,6 +110,7 @@ export default function DiaryEditorOverlay({
   const [selectedMediaId, setSelectedMediaId] = useState<string | null>(null);
   const [activeMenu, setActiveMenu] = useState<ToolbarMenu | null>(null);
   const [showPrompt, setShowPrompt] = useState(false);
+  const [showDeletePrompt, setShowDeletePrompt] = useState(false);
   const [kbOverlap, setKbOverlap] = useState(0);
   const [width, setWidth] = useState(() => windowDims.width || 360);
 
@@ -617,7 +623,9 @@ export default function DiaryEditorOverlay({
   };
 
   const requestClose = () => {
-    if (showPrompt) setShowPrompt(false);
+    if (showDeletePrompt) setShowDeletePrompt(false);
+    else if (readOnly) animateClose();
+    else if (showPrompt) setShowPrompt(false);
     else if (editingPhotoId) setEditingPhotoId(null);
     else if (activeMenu) setActiveMenu(null);
     else if (selectedMediaId) setSelectedMediaId(null);
@@ -625,6 +633,12 @@ export default function DiaryEditorOverlay({
       Keyboard.dismiss();
       setShowPrompt(true);
     } else animateClose();
+  };
+
+  const confirmDelete = () => {
+    setShowDeletePrompt(false);
+    onDelete?.(dateKey);
+    animateClose();
   };
 
   const closeRef = useRef(requestClose);
@@ -642,6 +656,7 @@ export default function DiaryEditorOverlay({
 
   useEffect(() => {
     reveal.set(withTiming(1, { duration: 280, easing: Easing.out(Easing.cubic) }));
+    if (readOnly) return;
     const timer = setTimeout(() => {
       inputs.current.get(lastGroup()[0].id)?.focus();
     }, 300);
@@ -702,20 +717,7 @@ export default function DiaryEditorOverlay({
 
   /* ---------- Render ---------- */
 
-  const dateLabel = useMemo(() => {
-    const [y, m, d] = dateKey.split("-").map(Number);
-    return new Date(y, m - 1, d).toLocaleDateString("en-IN", {
-      weekday: "short",
-      day: "numeric",
-      month: "short",
-      year: "numeric",
-    });
-  }, [dateKey]);
-
-  const words = blocks.reduce(
-    (sum, b) => sum + (isTextBlock(b) ? b.text.split(/\s+/).filter(Boolean).length : 0),
-    0,
-  );
+  const headerDate = useMemo(() => formatDiaryHeaderDate(dateKey), [dateKey]);
   const counters: number[] = [];
   const canvasWidth = Math.max(200, width - 40);
 
@@ -755,49 +757,94 @@ export default function DiaryEditorOverlay({
           >
             <Pressable
               onPress={requestClose}
+              hitSlop={4}
               accessibilityRole="button"
               accessibilityLabel="Close diary entry"
-              className="h-9 w-9 items-center justify-center rounded-xl active:opacity-60"
+              className="h-10 w-10 items-center justify-center rounded-xl active:opacity-60"
             >
               <Undo2 size={20} color={theme.ink} strokeWidth={2.2} />
             </Pressable>
-            <View className="flex-1 px-2">
-              <Text numberOfLines={1} className="text-[14px] font-extrabold" style={{ color: theme.ink }}>
-                {dateLabel}
+            <View className="min-w-0 flex-1 px-2">
+              <Text
+                numberOfLines={1}
+                className="text-[18px] font-bold leading-tight"
+                style={{ color: theme.ink }}
+              >
+                {headerDate.weekday}
               </Text>
-              <Text className="mt-0.5 text-[11px] font-medium" style={{ color: theme.muted }}>
-                {words} {words === 1 ? "word" : "words"}
+              <Text
+                numberOfLines={1}
+                className="mt-0.5 text-[12px] font-medium"
+                style={{ color: theme.muted }}
+              >
+                {headerDate.dateLine}
               </Text>
             </View>
-            <Pressable
-              onPress={() => travel(past, future)}
-              disabled={past.current.length === 0}
-              accessibilityRole="button"
-              accessibilityLabel="Undo"
-              className="h-8 w-8 items-center justify-center active:opacity-60 disabled:opacity-30"
-            >
-              <Undo size={16} color={theme.ink} />
-            </Pressable>
-            <Pressable
-              onPress={() => travel(future, past)}
-              disabled={future.current.length === 0}
-              accessibilityRole="button"
-              accessibilityLabel="Redo"
-              className="h-8 w-8 items-center justify-center active:opacity-60 disabled:opacity-30"
-            >
-              <Redo2 size={16} color={theme.ink} />
-            </Pressable>
-            <Pressable
-              onPress={save}
-              accessibilityRole="button"
-              accessibilityLabel="Save diary entry"
-              className="ml-1 rounded-xl px-3 py-1.5 active:opacity-80"
-              style={{ backgroundColor: isDirty ? theme.charcoal : hexToRgba(theme.charcoal, 0.72) }}
-            >
-              <Text className="text-[12.5px] font-bold" style={{ color: theme.surface }}>
-                Save
-              </Text>
-            </Pressable>
+            {readOnly ? (
+              <View className="flex-row items-center gap-2.5">
+                <View
+                  className="flex-row items-center gap-1.5 rounded-xl px-2.5 py-1.5"
+                  style={{
+                    backgroundColor: theme.mid,
+                    borderWidth: 1,
+                    borderColor: theme.slate,
+                  }}
+                >
+                  <Eye size={13} color={theme.charcoal} strokeWidth={2.2} />
+                  <Text className="text-[12px] font-bold" style={{ color: theme.charcoal }}>
+                    Read-only
+                  </Text>
+                </View>
+                {onDelete ? (
+                  <Pressable
+                    onPress={() => setShowDeletePrompt(true)}
+                    hitSlop={4}
+                    accessibilityRole="button"
+                    accessibilityLabel="Delete diary entry"
+                    className="h-10 w-10 items-center justify-center rounded-xl active:opacity-60"
+                  >
+                    <Trash2 size={18} color="#8F3D34" strokeWidth={2.1} />
+                  </Pressable>
+                ) : null}
+              </View>
+            ) : (
+              <View className="flex-row items-center gap-3">
+                <View className="flex-row items-center gap-1.5">
+                  <Pressable
+                    onPress={() => travel(past, future)}
+                    disabled={past.current.length === 0}
+                    hitSlop={2}
+                    accessibilityRole="button"
+                    accessibilityLabel="Undo"
+                    className="h-10 w-10 items-center justify-center rounded-xl active:opacity-60 disabled:opacity-30"
+                  >
+                    <Undo size={18} color={theme.ink} strokeWidth={2} />
+                  </Pressable>
+                  <Pressable
+                    onPress={() => travel(future, past)}
+                    disabled={future.current.length === 0}
+                    hitSlop={2}
+                    accessibilityRole="button"
+                    accessibilityLabel="Redo"
+                    className="h-10 w-10 items-center justify-center rounded-xl active:opacity-60 disabled:opacity-30"
+                  >
+                    <Redo size={18} color={theme.ink} strokeWidth={2} />
+                  </Pressable>
+                </View>
+                <Pressable
+                  onPress={save}
+                  hitSlop={4}
+                  accessibilityRole="button"
+                  accessibilityLabel="Save diary entry"
+                  className="h-9 items-center justify-center rounded-xl px-3.5 active:opacity-80"
+                  style={{ backgroundColor: isDirty ? theme.charcoal : hexToRgba(theme.charcoal, 0.72) }}
+                >
+                  <Text className="text-[12.5px] font-bold" style={{ color: theme.surface }}>
+                    Save
+                  </Text>
+                </Pressable>
+              </View>
+            )}
           </View>
 
           <ScrollView
@@ -839,17 +886,20 @@ export default function DiaryEditorOverlay({
                     firstNumber={firstNumber}
                     fontsLoaded={fontsLoaded}
                     minHeight={opts?.minHeight}
+                    readOnly={readOnly}
                     onWrapMeasure={opts?.onWrapMeasure}
                     placeholder={
-                      opts?.onWrapMeasure
-                        ? (opts.wrapPlaceholder ?? "Write beside photo...")
-                        : group.length > 1 || line.text
-                          ? ""
-                          : blocks.length === 1
-                            ? "Write about your day..."
-                            : focusedId === line.id
-                              ? "Write something..."
-                              : ""
+                      readOnly
+                        ? ""
+                        : opts?.onWrapMeasure
+                          ? (opts.wrapPlaceholder ?? "Write beside photo...")
+                          : group.length > 1 || line.text
+                            ? ""
+                            : blocks.length === 1
+                              ? "Write about your day..."
+                              : focusedId === line.id
+                                ? "Write something..."
+                                : ""
                     }
                     theme={theme}
                     api={api}
@@ -867,7 +917,7 @@ export default function DiaryEditorOverlay({
                 const block = item;
                 const i = blocks.indexOf(block);
                 counters.length = 0;
-                const selected = selectedMediaId === block.id;
+                const selected = !readOnly && selectedMediaId === block.id;
                 const toggle = () => {
                   Keyboard.dismiss();
                   setSelectedMediaId(selected ? null : block.id);
@@ -901,14 +951,15 @@ export default function DiaryEditorOverlay({
 
                 if (block.type === "divider") {
                   rendered.push(
-                    <DiaryDividerBlock
-                      key={block.id}
-                      block={block}
-                      selected={selected}
-                      onSelect={toggle}
-                      onChange={(patch) => updateBlock(block.id, (current) => ({ ...current, ...patch }))}
-                      onDelete={shared.onDelete}
-                    />,
+                    <View key={block.id} pointerEvents={readOnly ? "none" : "auto"}>
+                      <DiaryDividerBlock
+                        block={block}
+                        selected={selected}
+                        onSelect={toggle}
+                        onChange={(patch) => updateBlock(block.id, (current) => ({ ...current, ...patch }))}
+                        onDelete={shared.onDelete}
+                      />
+                    </View>,
                   );
                   continue;
                 }
@@ -945,23 +996,25 @@ export default function DiaryEditorOverlay({
                             gap: WRAP_GAP,
                           }}
                         >
-                          <DiaryImageBlock
-                            {...shared}
-                            block={block}
-                            canvasWidth={canvasWidth}
-                            inWrapRow
-                            hideToolbar
-                            onToggleWrap={toggleWrap}
-                            onFrameHeight={(h) =>
-                              setWrapHeights((prev) =>
-                                prev[block.id] && Math.abs(prev[block.id] - h) <= 1
-                                  ? prev
-                                  : { ...prev, [block.id]: h },
-                              )
-                            }
-                            onChange={(patch) => updateBlock(block.id, (current) => ({ ...current, ...patch }))}
-                            onEdit={() => setEditingPhotoId(block.id)}
-                          />
+                          <View pointerEvents={readOnly ? "none" : "auto"}>
+                            <DiaryImageBlock
+                              {...shared}
+                              block={block}
+                              canvasWidth={canvasWidth}
+                              inWrapRow
+                              hideToolbar
+                              onToggleWrap={toggleWrap}
+                              onFrameHeight={(h) =>
+                                setWrapHeights((prev) =>
+                                  prev[block.id] && Math.abs(prev[block.id] - h) <= 1
+                                    ? prev
+                                    : { ...prev, [block.id]: h },
+                                )
+                              }
+                              onChange={(patch) => updateBlock(block.id, (current) => ({ ...current, ...patch }))}
+                              onEdit={() => setEditingPhotoId(block.id)}
+                            />
+                          </View>
                           <View style={{ flex: 1, minHeight: imgH }}>
                             {renderTextGroup(sideGroup, {
                               minHeight: imgH,
@@ -999,15 +1052,16 @@ export default function DiaryEditorOverlay({
                   }
 
                   rendered.push(
-                    <DiaryImageBlock
-                      key={block.id}
-                      {...shared}
-                      block={block}
-                      canvasWidth={canvasWidth}
-                      onToggleWrap={toggleWrap}
-                      onChange={(patch) => updateBlock(block.id, (current) => ({ ...current, ...patch }))}
-                      onEdit={() => setEditingPhotoId(block.id)}
-                    />,
+                    <View key={block.id} pointerEvents={readOnly ? "none" : "auto"}>
+                      <DiaryImageBlock
+                        {...shared}
+                        block={block}
+                        canvasWidth={canvasWidth}
+                        onToggleWrap={toggleWrap}
+                        onChange={(patch) => updateBlock(block.id, (current) => ({ ...current, ...patch }))}
+                        onEdit={() => setEditingPhotoId(block.id)}
+                      />
+                    </View>,
                   );
                   continue;
                 }
@@ -1046,25 +1100,27 @@ export default function DiaryEditorOverlay({
                             gap: WRAP_GAP,
                           }}
                         >
-                          <ResizableStickerBlock
-                            {...shared}
-                            value={block.value}
-                            size={block.size}
-                            align={block.align}
-                            wrap={block.wrap}
-                            inWrapRow
-                            hideToolbar
-                            onToggleWrap={toggleWrap}
-                            onFrameHeight={(h) =>
-                              setWrapHeights((prev) =>
-                                prev[block.id] && Math.abs(prev[block.id] - h) <= 1
-                                  ? prev
-                                  : { ...prev, [block.id]: h },
-                              )
-                            }
-                            onDuplicate={duplicateSticker}
-                            onResize={resizeSticker}
-                          />
+                          <View pointerEvents={readOnly ? "none" : "auto"}>
+                            <ResizableStickerBlock
+                              {...shared}
+                              value={block.value}
+                              size={block.size}
+                              align={block.align}
+                              wrap={block.wrap}
+                              inWrapRow
+                              hideToolbar
+                              onToggleWrap={toggleWrap}
+                              onFrameHeight={(h) =>
+                                setWrapHeights((prev) =>
+                                  prev[block.id] && Math.abs(prev[block.id] - h) <= 1
+                                    ? prev
+                                    : { ...prev, [block.id]: h },
+                                )
+                              }
+                              onDuplicate={duplicateSticker}
+                              onResize={resizeSticker}
+                            />
+                          </View>
                           <View style={{ flex: 1, minHeight: stickerH }}>
                             {renderTextGroup(sideGroup, {
                               minHeight: stickerH,
@@ -1095,79 +1151,114 @@ export default function DiaryEditorOverlay({
                   }
 
                   rendered.push(
-                    <ResizableStickerBlock
-                      key={block.id}
-                      {...shared}
-                      value={block.value}
-                      size={block.size}
-                      align={block.align}
-                      wrap={block.wrap}
-                      onToggleWrap={toggleWrap}
-                      onDuplicate={duplicateSticker}
-                      onResize={resizeSticker}
-                    />,
+                    <View key={block.id} pointerEvents={readOnly ? "none" : "auto"}>
+                      <ResizableStickerBlock
+                        {...shared}
+                        value={block.value}
+                        size={block.size}
+                        align={block.align}
+                        wrap={block.wrap}
+                        onToggleWrap={toggleWrap}
+                        onDuplicate={duplicateSticker}
+                        onResize={resizeSticker}
+                      />
+                    </View>,
                   );
                 }
               }
               return rendered;
             })()}
 
-            <Pressable
-              accessible={false}
-              style={{ flexGrow: 1, minHeight: 120 }}
-              onPress={() => {
-                inputs.current.get(lastGroup()[0].id)?.focus();
-              }}
-            />
-          </ScrollView>
-
-          <DiaryToolbar
-            activeMenu={activeMenu}
-            onActiveMenuChange={setActiveMenu}
-            activeStyle={{ ...activeBlock.style, ...toolbarStyle }}
-            activeAlign={activeBlock.align}
-            activeType={activeBlock.type}
-            activeIndent={activeBlock.indent ?? 0}
-            onToggleStyleFlag={(flag) => patchInline({ [flag]: !currentInline()[flag] })}
-            onSetFontFamily={(fontFamily) =>
-              patchStyle(() => ({ fontFamily: fontFamily === "default" ? undefined : fontFamily }))
-            }
-            fontsLoaded={fontsLoaded}
-            onSetColor={(color) => patchInline({ color })}
-            onSetHighlight={(highlight) => patchInline({ highlight })}
-            onToggleHeading={(level) =>
-              patchStyle((s) => ({ heading: level === undefined || s.heading === level ? undefined : level }))
-            }
-            onSetLineSpacing={(lineHeightMultiplier) => patchStyle(() => ({ lineHeightMultiplier }))}
-            onToggleBlockType={(type) => {
-              const { from, to } = selection();
-              const all = activeLines.slice(from.index, to.index + 1).every((l) => l.type === type);
-              const next = all ? "paragraph" : type;
-              patchLines(() => ({ type: next, checked: next === "checklist" ? false : undefined }));
-            }}
-            onChangeIndent={(delta) =>
-              patchLines((b) => ({ indent: Math.max(0, Math.min(4, (b.indent ?? 0) + delta)) }))
-            }
-            onSetAlign={(align) => patchLines(() => ({ align }))}
-            onPickGallery={() => void addPhotos(false)}
-            onPickCamera={() => void addPhotos(true)}
-            onInsertDivider={() => insertBlock({ id: makeId("div"), type: "divider" })}
-            onInsertTimestamp={insertTimestamp}
-          />
-
-          {(() => {
-            const photo = blocks.find((b) => b.id === editingPhotoId);
-            return photo?.type === "image" ? (
-              <DiaryPhotoEditor
-                block={photo}
-                onCancel={() => setEditingPhotoId(null)}
-                onDone={(patch) => {
-                  updateBlock(photo.id, (current) => ({ ...current, ...patch }));
-                  setEditingPhotoId(null);
+            {readOnly ? (
+              <View style={{ height: 48 }} />
+            ) : (
+              <Pressable
+                accessible={false}
+                style={{ flexGrow: 1, minHeight: 120 }}
+                onPress={() => {
+                  inputs.current.get(lastGroup()[0].id)?.focus();
                 }}
               />
-            ) : null;
-          })()}
+            )}
+          </ScrollView>
+
+          {!readOnly ? (
+            <DiaryToolbar
+              activeMenu={activeMenu}
+              onActiveMenuChange={setActiveMenu}
+              activeStyle={{ ...activeBlock.style, ...toolbarStyle }}
+              activeAlign={activeBlock.align}
+              activeType={activeBlock.type}
+              activeIndent={activeBlock.indent ?? 0}
+              onToggleStyleFlag={(flag) => patchInline({ [flag]: !currentInline()[flag] })}
+              onSetFontFamily={(fontFamily) =>
+                patchStyle(() => ({ fontFamily: fontFamily === "default" ? undefined : fontFamily }))
+              }
+              fontsLoaded={fontsLoaded}
+              onSetColor={(color) => patchInline({ color })}
+              onSetHighlight={(highlight) => patchInline({ highlight })}
+              onToggleHeading={(level) =>
+                patchStyle((s) => ({ heading: level === undefined || s.heading === level ? undefined : level }))
+              }
+              onSetLineSpacing={(lineHeightMultiplier) => patchStyle(() => ({ lineHeightMultiplier }))}
+              onToggleBlockType={(type) => {
+                const { from, to } = selection();
+                const all = activeLines.slice(from.index, to.index + 1).every((l) => l.type === type);
+                const next = all ? "paragraph" : type;
+                patchLines(() => ({ type: next, checked: next === "checklist" ? false : undefined }));
+              }}
+              onChangeIndent={(delta) =>
+                patchLines((b) => ({ indent: Math.max(0, Math.min(4, (b.indent ?? 0) + delta)) }))
+              }
+              onSetAlign={(align) => patchLines(() => ({ align }))}
+              onPickGallery={() => void addPhotos(false)}
+              onPickCamera={() => void addPhotos(true)}
+              onInsertDivider={() => insertBlock({ id: makeId("div"), type: "divider" })}
+              onInsertTimestamp={insertTimestamp}
+            />
+          ) : null}
+
+          {!readOnly
+            ? (() => {
+                const photo = blocks.find((b) => b.id === editingPhotoId);
+                return photo?.type === "image" ? (
+                  <DiaryPhotoEditor
+                    block={photo}
+                    onCancel={() => setEditingPhotoId(null)}
+                    onDone={(patch) => {
+                      updateBlock(photo.id, (current) => ({ ...current, ...patch }));
+                      setEditingPhotoId(null);
+                    }}
+                  />
+                ) : null;
+              })()
+            : null}
+
+          {showDeletePrompt ? (
+            <View
+              className="absolute inset-0 items-center justify-center px-6"
+              style={{ backgroundColor: "rgba(18, 18, 18, 0.45)", zIndex: 80 }}
+            >
+              <View className="w-full max-w-[320px] gap-2 rounded-[24px] p-5" style={{ backgroundColor: theme.surface }}>
+                <Text className="text-[18px] font-extrabold" style={{ color: theme.ink }}>
+                  Delete this entry?
+                </Text>
+                <Text className="mb-2 text-[13px] leading-5" style={{ color: theme.muted }}>
+                  This permanently removes your saved page for {headerDate.dateLine}.
+                </Text>
+                <Pressable onPress={confirmDelete} className="items-center rounded-xl py-3" style={{ backgroundColor: "#F2D7D5" }}>
+                  <Text className="text-[13px] font-bold" style={{ color: "#8F3D34" }}>
+                    Delete entry
+                  </Text>
+                </Pressable>
+                <Pressable onPress={() => setShowDeletePrompt(false)} className="items-center py-2.5">
+                  <Text className="text-[13px] font-semibold" style={{ color: theme.muted }}>
+                    Cancel
+                  </Text>
+                </Pressable>
+              </View>
+            </View>
+          ) : null}
 
           {showPrompt ? (
             <View

@@ -558,9 +558,9 @@ export default function DailyTasksScreen({ composerVisible, onOpenComposer, onRe
                 </Text>
                 <Text className="mt-0.5 text-[10px]" style={{ color: theme.muted }}>
                   {calendarView === "years"
-                    ? "Tap a year"
+                    ? "Select a year"
                     : calendarView === "months"
-                      ? "Tap a month"
+                      ? "Select a month"
                       : "Highlighted dates have tasks"}
                 </Text>
               </Pressable>
@@ -651,7 +651,7 @@ export default function DailyTasksScreen({ composerVisible, onOpenComposer, onRe
                     {["S", "M", "T", "W", "T", "F", "S"].map((day, index) => (
                       <Text
                         key={`${day}-${index}`}
-                        className="py-2 text-center text-[10px] font-bold"
+                        className="py-2 text-center text-[11px] font-extrabold"
                         style={{ flex: 1, color: index === 0 ? "#B24C43" : theme.muted }}
                       >
                         {day}

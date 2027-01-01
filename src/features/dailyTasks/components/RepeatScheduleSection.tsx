@@ -517,7 +517,7 @@ export default function RepeatScheduleSection({
               {["S", "M", "T", "W", "T", "F", "S"].map((day, idx) => (
                 <Text
                   key={`${day}-${idx}`}
-                  className="py-1.5 text-center text-[10px] font-bold"
+                  className="py-1.5 text-center text-[11px] font-extrabold"
                   style={{ flex: 1, color: idx === 0 ? "#B24C43" : theme.muted }}
                 >
                   {day}

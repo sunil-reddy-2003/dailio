@@ -35,6 +35,7 @@ interface Props {
   api: MutableRefObject<RowApi>;
   fontsLoaded?: boolean;
   minHeight?: number;
+  readOnly?: boolean;
   onWrapMeasure?: (row: number, visualLines: { text: string }[], lineHeight: number) => void;
 }
 
@@ -46,6 +47,7 @@ export default memo(function DiaryTextRow({
   api,
   fontsLoaded = false,
   minHeight,
+  readOnly = false,
   onWrapMeasure,
 }: Props) {
   const input = useRef<InputHandle | null>(null);
@@ -132,6 +134,99 @@ export default memo(function DiaryTextRow({
     });
     return row < seed.lines.length - 1 ? [...parts, <Text key={`break-${row}`}>{"\n"}</Text>] : parts;
   });
+
+  if (readOnly) {
+    return (
+      <View
+        style={{
+          marginLeft: (indent ?? 0) * 22,
+          minHeight,
+          paddingTop: style.heading ? 10 : 3,
+          paddingBottom: 3,
+          paddingLeft: isQuote ? 12 : 0,
+          borderLeftWidth: isQuote ? 3 : 0,
+          borderLeftColor: theme.charcoal,
+        }}
+      >
+        {lines.map((line, row) => (
+          <View key={line.id} style={{ flexDirection: "row", alignItems: "flex-start" }}>
+            {type === "checklist" ? (
+              <View
+                style={{ width: gutter, height: lineHeight, justifyContent: "center" }}
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: Boolean(line.checked), disabled: true }}
+              >
+                <View
+                  style={{
+                    width: 18,
+                    height: 18,
+                    borderRadius: 5,
+                    borderWidth: 1.8,
+                    alignItems: "center",
+                    justifyContent: "center",
+                    borderColor: line.checked ? theme.charcoal : theme.slate,
+                    backgroundColor: line.checked ? theme.charcoal : "transparent",
+                  }}
+                >
+                  {line.checked ? <Check size={12} color={theme.surface} strokeWidth={3} /> : null}
+                </View>
+              </View>
+            ) : gutter ? (
+              <Text
+                allowFontScaling={false}
+                style={{ width: gutter, fontSize: size, lineHeight, color: theme.charcoal, includeFontPadding: false }}
+              >
+                {type === "numbered" ? `${firstNumber + row}.` : "•"}
+              </Text>
+            ) : null}
+            <Text
+              allowFontScaling={false}
+              textBreakStrategy="simple"
+              selectable
+              onTextLayout={
+                onWrapMeasure
+                  ? (e) => onWrapMeasure(row, e.nativeEvent.lines, lineHeight)
+                  : undefined
+              }
+              style={{
+                flex: 1,
+                includeFontPadding: false,
+                fontSize: size,
+                lineHeight,
+                fontFamily: baseFont.fontFamily,
+                fontWeight: baseFont.fontWeight,
+                fontStyle: baseFont.fontStyle,
+                textAlign: align,
+                color: baseColor,
+              }}
+            >
+              {buildTextSegments(line.text, line.runs).map((segment, i) => {
+                const s = segment.style;
+                const color = s.color ?? baseColor;
+                const decoration = [s.underline && "underline", (s.strike || line.checked) && "line-through"]
+                  .filter(Boolean)
+                  .join(" ");
+                return (
+                  <Text
+                    key={`${row}-${i}`}
+                    style={{
+                      ...fontStyleFor(s),
+                      color: line.checked ? hexToRgba(color, 0.45) : color,
+                      backgroundColor: s.highlight ?? (s.code ? hexToRgba(theme.mid, 0.6) : "transparent"),
+                      textDecorationLine: (decoration || "none") as "none" | "underline" | "line-through",
+                    }}
+                  >
+                    {segment.text}
+                  </Text>
+                );
+              })}
+              {line.text.length === 0 ? "\u200B" : null}
+            </Text>
+          </View>
+        ))}
+      </View>
+    );
+  }
 
   return (
     <View

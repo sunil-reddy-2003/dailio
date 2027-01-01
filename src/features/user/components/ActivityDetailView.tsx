@@ -898,7 +898,7 @@ const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);  useEffec
               {["S", "M", "T", "W", "T", "F", "S"].map((d, i) => (
                 <Text
                   key={`${d}-${i}`}
-                  className="py-1 text-center text-[10px] font-bold"
+                  className="py-1 text-center text-[11px] font-extrabold"
                   style={{ flex: 1, color: i === 0 ? "#B24C43" : theme.muted }}
                 >
                   {d}

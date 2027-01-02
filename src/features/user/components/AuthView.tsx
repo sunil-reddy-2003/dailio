@@ -446,7 +446,12 @@ export default function AuthView({ mode, onModeChange, onSuccess, onBack }: Auth
               value={password}
               onChangeText={(value) => { setPassword(value); setError(null); }}
               placeholder="Enter your password"
-              editable={!submitting}
+              editable={
+                !submitting &&
+                (isSignUp
+                  ? firstName.trim().length > 0 && email.trim().length > 0
+                  : email.trim().length > 0)
+              }
               onFocus={() => setPasswordFocused(true)}
               onBlur={() => setPasswordFocused(false)}
             />
@@ -482,7 +487,12 @@ export default function AuthView({ mode, onModeChange, onSuccess, onBack }: Auth
                     ? "Passwords do not match."
                     : null
                 }
-                editable={!submitting}
+                editable={
+                  !submitting &&
+                  firstName.trim().length > 0 &&
+                  email.trim().length > 0 &&
+                  password.length > 0
+                }
               />
             ) : null}
 

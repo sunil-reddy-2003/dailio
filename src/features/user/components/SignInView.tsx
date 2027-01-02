@@ -140,7 +140,7 @@ export default function SignInView({ onSuccess, onGoToSignUp, onBack }: SignInVi
               value={password}
               onChangeText={(value) => { setPassword(value); setError(null); }}
               placeholder="Enter your password"
-              editable={!submitting}
+              editable={!submitting && email.trim().length > 0}
             />
             <Pressable
               onPress={() => { setForgotMode(true); setError(null); setInfoMessage(null); }}

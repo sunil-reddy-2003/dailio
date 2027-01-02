@@ -87,10 +87,23 @@ export function UserAvatar({
   );
 }
 
+export const FORM_FIELD_HEIGHT = 56;
+export const FORM_FIELD_LEFT = 16;
+export const FORM_VALUE_TEXT_STYLE = {
+  fontSize: 14,
+  lineHeight: 20,
+  paddingTop: 25,
+  paddingBottom: 8,
+  paddingLeft: FORM_FIELD_LEFT,
+  includeFontPadding: false,
+  textAlign: "left" as const,
+  textAlignVertical: "center" as const,
+};
+
 export function FloatingLabel({
   label,
   floated,
-  left = 16,
+  left = FORM_FIELD_LEFT,
 }: {
   label: string;
   floated: boolean;
@@ -109,8 +122,9 @@ export function FloatingLabel({
   }, [floated, progress]);
 
   const labelStyle = useAnimatedStyle(() => ({
-    top: interpolate(progress.value, [0, 1], [18, 8]),
+    top: interpolate(progress.value, [0, 1], [17, 8]),
     fontSize: interpolate(progress.value, [0, 1], [14, 11]),
+    lineHeight: interpolate(progress.value, [0, 1], [20, 14]),
   }));
 
   return (
@@ -121,9 +135,10 @@ export function FloatingLabel({
         {
           position: "absolute",
           left,
-          right: 16,
+          right: FORM_FIELD_LEFT,
           color: theme.muted,
           fontWeight: floated ? "600" : "400",
+          includeFontPadding: false,
         },
         labelStyle,
       ]}
@@ -165,18 +180,18 @@ export function LabeledInput({
         className="relative justify-center rounded-2xl"
         style={[
           theme.inputStyle,
-          { height: 56 },
+          { height: FORM_FIELD_HEIGHT },
           !editable ? { opacity: 0.65 } : null,
           focused || error ? { borderColor: theme.charcoal, borderWidth: 1.5 } : null,
         ]}
       >
         <FloatingLabel label={label} floated={floated} />
         <TextInput
-          className="h-full px-4 text-[14px]"
           style={{
+            height: "100%",
             color: theme.ink,
-            paddingTop: 22,
-            paddingBottom: 6,
+            paddingRight: FORM_FIELD_LEFT,
+            ...FORM_VALUE_TEXT_STYLE,
           }}
           value={value}
           onChangeText={onChangeText}
@@ -220,30 +235,36 @@ export function PasswordInput({
   const theme = useTheme();
   const [visible, setVisible] = useState(false);
   const [focused, setFocused] = useState(false);
-  const floated = focused || value.length > 0;
+  const hasValue = value.length > 0;
+  const effectiveVisible = hasValue && visible;
+  const floated = focused || hasValue;
 
   return (
     <View className="mb-3.5">
       <View
-        className="relative flex-row items-center rounded-2xl pr-2"
+        className="relative flex-row items-center rounded-2xl"
         style={[
           theme.inputStyle,
-          { height: 56 },
+          { height: FORM_FIELD_HEIGHT },
           !editable ? { opacity: 0.65 } : null,
           focused || error ? { borderColor: theme.charcoal, borderWidth: 1.5 } : null,
         ]}
       >
         <FloatingLabel label={label} floated={floated} />
         <TextInput
-          className="h-full flex-1 pl-4 pr-2 text-[14px]"
           style={{
+            flex: 1,
+            height: "100%",
             color: theme.ink,
-            paddingTop: 22,
-            paddingBottom: 6,
+            paddingRight: hasValue ? 4 : FORM_FIELD_LEFT,
+            ...FORM_VALUE_TEXT_STYLE,
           }}
           value={value}
-          onChangeText={onChangeText}
-          secureTextEntry={!visible}
+          onChangeText={(nextValue) => {
+            if (nextValue.length === 0 && visible) setVisible(false);
+            onChangeText(nextValue);
+          }}
+          secureTextEntry={!effectiveVisible}
           autoCapitalize="none"
           autoCorrect={false}
           editable={editable}
@@ -256,15 +277,19 @@ export function PasswordInput({
             onBlur?.();
           }}
           accessibilityLabel={label}
+          accessibilityState={{ disabled: !editable }}
         />
-        <Pressable
-          onPress={() => setVisible((prev) => !prev)}
-          accessibilityRole="button"
-          accessibilityLabel={visible ? `Hide ${label}` : `Show ${label}`}
-          className="h-9 w-9 items-center justify-center rounded-xl active:opacity-70"
-        >
-          <VisibilityEyeIcon open={visible} size={23} color={theme.muted} />
-        </Pressable>
+        {hasValue ? (
+          <Pressable
+            onPress={() => setVisible((prev) => !prev)}
+            disabled={!editable}
+            accessibilityRole="button"
+            accessibilityLabel={effectiveVisible ? `Hide ${label}` : `Show ${label}`}
+            className="mr-2 h-9 w-9 items-center justify-center rounded-xl active:opacity-70"
+          >
+            <VisibilityEyeIcon open={effectiveVisible} size={23} color={theme.muted} />
+          </Pressable>
+        ) : null}
       </View>
       {error ? (
         <Text className="mt-1 text-[11px] font-semibold" style={{ color: theme.charcoal }}>

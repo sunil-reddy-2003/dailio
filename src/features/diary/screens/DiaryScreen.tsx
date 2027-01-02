@@ -151,7 +151,7 @@ export default function DiaryScreen({
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [passcodeDraft, setPasscodeDraft] = useState("");
   const [showPasscode, setShowPasscode] = useState(false);
-  const [viewBlinkKey, setViewBlinkKey] = useState(0);
+  const [openingReaderKey, setOpeningReaderKey] = useState<string | null>(null);
   const [lockError, setLockError] = useState<string | null>(null);
   const [pinToast, setPinToast] = useState<string | null>(null);
   const pinToastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -213,6 +213,7 @@ export default function DiaryScreen({
     setPasscodeConfigured(hasCode);
     setPasscodeLength(getDiaryPasscodeLength());
     setActiveViewer(null);
+    setOpeningReaderKey(null);
     setPinSetupOpen(false);
     setLockModal(null);
     setEntryVersion((v) => v + 1);
@@ -326,12 +327,12 @@ export default function DiaryScreen({
       requestOpenViewer({ dateKey: selectedKey, readOnly: true });
       return;
     }
-    setViewBlinkKey((k) => k + 1);
+    setOpeningReaderKey(selectedKey);
     if (viewOpenTimerRef.current) clearTimeout(viewOpenTimerRef.current);
     viewOpenTimerRef.current = setTimeout(() => {
       viewOpenTimerRef.current = null;
       requestOpenViewer({ dateKey: selectedKey, readOnly: true });
-    }, 260);
+    }, 300);
   }, [passcodeConfigured, requestOpenViewer, selectedHasEntry, selectedKey]);
 
   const cardPenTilt = useSharedValue(0);
@@ -359,6 +360,11 @@ export default function DiaryScreen({
   }, [fabPenTilt, openTodayEditor]);
 
   const closeEditor = useCallback(() => {
+    if (viewOpenTimerRef.current) {
+      clearTimeout(viewOpenTimerRef.current);
+      viewOpenTimerRef.current = null;
+    }
+    setOpeningReaderKey(null);
     setActiveViewer(null);
   }, []);
 
@@ -898,7 +904,15 @@ export default function DiaryScreen({
                         {isLockedWithCode ? (
                           <Lock size={17} color={theme.charcoal} strokeWidth={1.9} />
                         ) : (
-                          <VisibilityEyeIcon open size={22} color={theme.charcoal} blinkKey={viewBlinkKey} />
+                          <VisibilityEyeIcon
+                            open={
+                              openingReaderKey === selectedKey ||
+                              Boolean(activeViewer?.readOnly && activeViewer.dateKey === selectedKey)
+                            }
+                            size={22}
+                            color={theme.charcoal}
+                            speed={1.8}
+                          />
                         )}
                       </View>
                       <Text

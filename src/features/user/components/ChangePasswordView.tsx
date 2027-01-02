@@ -154,7 +154,7 @@ export default function ChangePasswordView({
                 value={newPassword}
                 onChangeText={(value) => { setNewPassword(value); clearError(); }}
                 placeholder="Enter new password"
-                editable={!submitting}
+                editable={!submitting && currentPassword.length > 0}
                 onFocus={() => setNewPasswordFocused(true)}
                 onBlur={() => setNewPasswordFocused(false)}
               />
@@ -177,7 +177,7 @@ export default function ChangePasswordView({
                     ? "Passwords do not match."
                     : null
                 }
-                editable={!submitting}
+                editable={!submitting && currentPassword.length > 0 && newPassword.length > 0}
               />
 
               <View className="mt-1">

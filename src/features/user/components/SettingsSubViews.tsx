@@ -16,6 +16,9 @@ import { useAuth } from "../context/AuthContext";
 import { isHardwareSecureStorageAvailable } from "../services/secureStorage";
 import DobCalendarModal from "./DobCalendarModal";
 import {
+  FORM_FIELD_HEIGHT,
+  FORM_FIELD_LEFT,
+  FORM_VALUE_TEXT_STYLE,
   FloatingLabel,
   LabeledInput,
   PrimaryButton,
@@ -295,24 +298,29 @@ export function EditProfileView({
                 onPress={() => { setDobModalOpen(true); setFeedback(null); }}
                 accessibilityRole="button"
                 accessibilityLabel="Select date of birth"
-                className="relative flex-row items-center justify-between rounded-2xl px-4 active:opacity-80"
+                className="relative flex-row items-center justify-between rounded-2xl active:opacity-80"
                 style={[
                   theme.inputStyle,
-                  { height: 56 },
+                  { height: FORM_FIELD_HEIGHT },
                   dobModalOpen ? { borderColor: theme.charcoal, borderWidth: 1.5 } : null,
                 ]}
               >
                 <FloatingLabel label="Date of birth (optional)" floated={Boolean(dobDraft) || dobModalOpen} />
                 <Text
-                  className="flex-1 text-[14px]"
+                  numberOfLines={1}
                   style={{
+                    flex: 1,
+                    alignSelf: "stretch",
                     color: "#121212",
-                    paddingTop: dobDraft ? 14 : 0,
+                    paddingRight: 8,
+                    ...FORM_VALUE_TEXT_STYLE,
                   }}
                 >
                   {dobDraft ? formatDobDisplay(dobDraft) : ""}
                 </Text>
-                <Calendar size={18} color={theme.charcoal} strokeWidth={2.2} />
+                <View style={{ marginRight: FORM_FIELD_LEFT }}>
+                  <Calendar size={18} color={theme.charcoal} strokeWidth={2.2} />
+                </View>
               </Pressable>
             </View>
 
@@ -365,11 +373,11 @@ export function EditProfileView({
                       floated={phoneFocused || phoneDraft.length > 0}
                     />
                     <TextInput
-                      className="h-full px-4 text-[14px]"
                       style={{
+                        height: "100%",
                         color: "#121212",
-                        paddingTop: 22,
-                        paddingBottom: 6,
+                        paddingRight: FORM_FIELD_LEFT,
+                        ...FORM_VALUE_TEXT_STYLE,
                       }}
                       value={phoneDraft}
                       onChangeText={(value) => {

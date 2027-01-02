@@ -11,19 +11,18 @@ interface VisibilityEyeIconProps {
   open: boolean;
   size?: number;
   color: string;
-  /** Increment to play a quick blink (open -> closed -> open) without changing `open`. */
-  blinkKey?: number;
+  /** Playback speed multiplier for open/close transitions. */
+  speed?: number;
 }
 
 export default function VisibilityEyeIcon({
   open,
   size = 24,
   color,
-  blinkKey = 0,
+  speed = 1.3,
 }: VisibilityEyeIconProps) {
   const ref = useRef<ComponentRef<typeof LottieView> | null>(null);
   const prevOpen = useRef<boolean | null>(null);
-  const prevBlink = useRef(blinkKey);
 
   useEffect(() => {
     if (prevOpen.current === null) {
@@ -43,25 +42,13 @@ export default function VisibilityEyeIcon({
     }
   }, [open]);
 
-  useEffect(() => {
-    if (blinkKey === prevBlink.current) return;
-    prevBlink.current = blinkKey;
-    ref.current?.play(0, 16);
-    const timer = setTimeout(() => {
-      if (prevOpen.current) {
-        ref.current?.play(16, 0);
-      }
-    }, 340);
-    return () => clearTimeout(timer);
-  }, [blinkKey]);
-
   return (
     <LottieView
       ref={ref}
       source={VISIBILITY3_LOTTIE}
       autoPlay={false}
       loop={false}
-      speed={blinkKey > 0 ? 1.8 : 1.3}
+      speed={speed}
       renderMode="SOFTWARE"
       colorFilters={[{ keypath: "**", color }]}
       style={{ width: size, height: size, backgroundColor: "transparent" }}

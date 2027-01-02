@@ -143,7 +143,7 @@ export default function SignUpView({ onSuccess, onGoToSignIn, onBack }: SignUpVi
           value={password}
           onChangeText={(value) => { setPassword(value); setError(null); }}
           placeholder="Create a strong password"
-          editable={!submitting}
+          editable={!submitting && fullName.trim().length > 0 && email.trim().length > 0}
         />
 
         <View className="mb-3.5 flex-row flex-wrap gap-2">
@@ -178,7 +178,12 @@ export default function SignUpView({ onSuccess, onGoToSignIn, onBack }: SignUpVi
               ? "Passwords do not match."
               : null
           }
-          editable={!submitting}
+          editable={
+            !submitting &&
+            fullName.trim().length > 0 &&
+            email.trim().length > 0 &&
+            password.length > 0
+          }
         />
 
         <PrimaryButton

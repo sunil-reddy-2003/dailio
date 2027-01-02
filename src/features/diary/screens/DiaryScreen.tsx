@@ -10,20 +10,19 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 import Svg, { Path, Rect } from "react-native-svg";
+import type { ComponentRef } from "react";
+import LottieView from "lottie-react-native";
 import {
   ChevronLeft,
   ChevronRight,
-  Eye,
   Lock,
   LockOpen,
-  Pencil,
+  MoreVertical,
   PenLine,
-  Plus,
   X,
 } from "lucide-react-native";
-import CalendarButton from "../../../components/CalendarButton";
-import RefreshButton from "../../../components/RefreshButton";
 import ScreenHeader from "../../../components/ScreenHeader";
+import VisibilityEyeIcon from "../../../components/VisibilityEyeIcon";
 import { hexToRgba } from "../../../theme/themes";
 import { useTheme } from "../../../theme/useTheme";
 import { useAuth } from "../../user/context/AuthContext";
@@ -45,6 +44,9 @@ import { formatDiaryHeaderDate, formatSavedTime, toDiaryDateKey } from "../utils
 const WEEKDAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
 const MONTH_LABELS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] as const;
 const CALENDAR_BODY_HEIGHT = 298;
+// Extracted from react-useanimations@3.1.1/lib/calendar (pure Lottie JSON, runs natively via lottie-react-native).
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const CALENDAR_LOTTIE = require("../../../../assets/calendar.json");
 
 /** Crisp calendar-with-padlock icon for past days, matching the Diary card reference. */
 function CalendarLockIcon({ size = 40, color }: { size?: number; color: string }) {
@@ -141,12 +143,24 @@ export default function DiaryScreen({
   const [passcodeConfigured, setPasscodeConfigured] = useState(() => hasDiaryPasscode());
   const [locked, setLocked] = useState(() => hasDiaryPasscode());
   const [lockModal, setLockModal] = useState<LockModalMode>(null);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [passcodeDraft, setPasscodeDraft] = useState("");
   const [passcodeConfirm, setPasscodeConfirm] = useState("");
+  const [showPasscode, setShowPasscode] = useState(false);
+  const [showPasscodeConfirm, setShowPasscodeConfirm] = useState(false);
+  const [viewBlinkKey, setViewBlinkKey] = useState(0);
   const [lockError, setLockError] = useState<string | null>(null);
   const pendingOpenRef = useRef<PendingOpen>(null);
 
+  const calendarAnimRef = useRef<ComponentRef<typeof LottieView> | null>(null);
+  const viewOpenTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const editorCloseRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (viewOpenTimerRef.current) clearTimeout(viewOpenTimerRef.current);
+    };
+  }, []);
   const registerEditorCloseHandler = useCallback((handler: (() => void) | null) => {
     editorCloseRef.current = handler;
   }, []);
@@ -196,6 +210,8 @@ export default function DiaryScreen({
     setLockModal(null);
     setPasscodeDraft("");
     setPasscodeConfirm("");
+    setShowPasscode(false);
+    setShowPasscodeConfirm(false);
     setLockError(null);
     pendingOpenRef.current = null;
   }, []);
@@ -203,6 +219,10 @@ export default function DiaryScreen({
   useEffect(() => {
     if (!onRegisterBackHandler) return;
     onRegisterBackHandler(() => {
+      if (moreMenuOpen) {
+        setMoreMenuOpen(false);
+        return true;
+      }
       if (lockModal !== null) {
         closeLockModal();
         return true;
@@ -220,7 +240,7 @@ export default function DiaryScreen({
       return false;
     });
     return () => onRegisterBackHandler(null);
-  }, [calendarVisible, closeLockModal, editorOpen, lockModal, onRegisterBackHandler]);
+  }, [calendarVisible, closeLockModal, editorOpen, lockModal, moreMenuOpen, onRegisterBackHandler]);
 
   const goToToday = useCallback(() => {
     const today = new Date();
@@ -249,20 +269,41 @@ export default function DiaryScreen({
 
   const openSelectedReader = useCallback(() => {
     if (!selectedHasEntry) return;
-    requestOpenViewer({ dateKey: selectedKey, readOnly: true });
-  }, [requestOpenViewer, selectedHasEntry, selectedKey]);
+    if (passcodeConfigured && locked) {
+      requestOpenViewer({ dateKey: selectedKey, readOnly: true });
+      return;
+    }
+    setViewBlinkKey((k) => k + 1);
+    if (viewOpenTimerRef.current) clearTimeout(viewOpenTimerRef.current);
+    viewOpenTimerRef.current = setTimeout(() => {
+      viewOpenTimerRef.current = null;
+      requestOpenViewer({ dateKey: selectedKey, readOnly: true });
+    }, 260);
+  }, [locked, passcodeConfigured, requestOpenViewer, selectedHasEntry, selectedKey]);
 
-  const penTilt = useSharedValue(0);
-  const penAnimatedStyle = useAnimatedStyle(() => ({
-    transform: [{ rotate: `${penTilt.value}deg` }],
+  const cardPenTilt = useSharedValue(0);
+  const cardPenAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [{ rotate: `${cardPenTilt.value}deg` }],
   }));
 
-  const handleEditActionPress = useCallback(() => {
-    penTilt.value = withTiming(-14, { duration: 90, easing: Easing.out(Easing.quad) }, () => {
-      penTilt.value = withSpring(0, { damping: 10, stiffness: 260 });
+  const fabPenTilt = useSharedValue(0);
+  const fabPenAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [{ rotate: `${fabPenTilt.value}deg` }],
+  }));
+
+  const handleCardEditPress = useCallback(() => {
+    cardPenTilt.value = withTiming(-14, { duration: 90, easing: Easing.out(Easing.quad) }, () => {
+      cardPenTilt.value = withSpring(0, { damping: 10, stiffness: 260 });
     });
     openTodayEditor();
-  }, [openTodayEditor, penTilt]);
+  }, [cardPenTilt, openTodayEditor]);
+
+  const handleFabEditPress = useCallback(() => {
+    fabPenTilt.value = withTiming(-14, { duration: 90, easing: Easing.out(Easing.quad) }, () => {
+      fabPenTilt.value = withSpring(0, { damping: 10, stiffness: 260 });
+    });
+    openTodayEditor();
+  }, [fabPenTilt, openTodayEditor]);
 
   const closeEditor = useCallback(() => {
     setActiveViewer(null);
@@ -285,6 +326,18 @@ export default function DiaryScreen({
     },
     [onEntrySaved],
   );
+
+  const moreScale = useSharedValue(1);
+  const moreAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: moreScale.value }],
+  }));
+
+  const handleMorePress = useCallback(() => {
+    moreScale.value = withTiming(0.84, { duration: 80, easing: Easing.out(Easing.quad) }, () => {
+      moreScale.value = withSpring(1, { damping: 14, stiffness: 280 });
+    });
+    setMoreMenuOpen(true);
+  }, [moreScale]);
 
   const handleLockButtonPress = useCallback(() => {
     setPasscodeDraft("");
@@ -335,12 +388,14 @@ export default function DiaryScreen({
   };
 
   const openCalendar = useCallback(() => {
+    calendarAnimRef.current?.play(0, 8);
     setCalendarMonth(new Date(selectedDate.getFullYear(), selectedDate.getMonth(), 1));
     setCalendarView("days");
     setCalendarVisible(true);
   }, [selectedDate]);
 
   const closeCalendar = useCallback(() => {
+    calendarAnimRef.current?.play(8, 0);
     setCalendarVisible(false);
     setCalendarView("days");
   }, []);
@@ -523,26 +578,34 @@ export default function DiaryScreen({
         right={
           <>
             <Pressable
-              className="h-11 w-11 items-center justify-center rounded-2xl active:scale-95"
-              style={{ backgroundColor: hexToRgba(theme.surface, 0.48) }}
-              onPress={handleLockButtonPress}
+              className="h-11 w-10 items-center justify-center active:opacity-60"
+              hitSlop={4}
+              onPress={openCalendar}
               accessibilityRole="button"
-              accessibilityLabel={
-                !passcodeConfigured
-                  ? "Set diary lock passcode"
-                  : locked
-                    ? "Unlock diary"
-                    : "Manage diary lock"
-              }
+              accessibilityLabel="Open calendar"
             >
-              {isLockedWithCode ? (
-                <Lock size={17} color={theme.charcoal} strokeWidth={2.2} />
-              ) : (
-                <LockOpen size={17} color={theme.charcoal} strokeWidth={2} />
-              )}
+              <LottieView
+                ref={calendarAnimRef}
+                source={CALENDAR_LOTTIE}
+                autoPlay={false}
+                loop={false}
+                renderMode="SOFTWARE"
+                colorFilters={[{ keypath: "**", color: theme.charcoal }]}
+                style={{ width: 32, height: 32, backgroundColor: "transparent" }}
+              />
             </Pressable>
-            <RefreshButton onPress={goToToday} />
-            <CalendarButton onPress={openCalendar} />
+            <Pressable
+              className="h-11 w-10 items-center justify-center active:opacity-60"
+              hitSlop={4}
+              onPress={handleMorePress}
+              accessibilityRole="button"
+              accessibilityLabel="More diary options"
+              accessibilityState={{ expanded: moreMenuOpen }}
+            >
+              <Animated.View style={moreAnimatedStyle}>
+                <MoreVertical size={20} color={theme.charcoal} strokeWidth={2.1} />
+              </Animated.View>
+            </Pressable>
           </>
         }
       />
@@ -771,7 +834,7 @@ export default function DiaryScreen({
                         {isLockedWithCode ? (
                           <Lock size={17} color={theme.charcoal} strokeWidth={1.9} />
                         ) : (
-                          <Eye size={17} color={theme.charcoal} strokeWidth={1.9} />
+                          <VisibilityEyeIcon open size={22} color={theme.charcoal} blinkKey={viewBlinkKey} />
                         )}
                       </View>
                       <Text
@@ -792,7 +855,7 @@ export default function DiaryScreen({
 
                   {isToday ? (
                     <Pressable
-                      onPress={handleEditActionPress}
+                      onPress={handleCardEditPress}
                       hitSlop={6}
                       accessibilityRole="button"
                       accessibilityLabel={selectedHasEntry ? "Edit today's diary entry" : "Write today's diary entry"}
@@ -809,7 +872,7 @@ export default function DiaryScreen({
                           backgroundColor: hexToRgba(theme.mid, 0.52),
                         }}
                       >
-                        <Animated.View style={penAnimatedStyle}>
+                        <Animated.View style={cardPenAnimatedStyle}>
                           <PenLine size={17} color={theme.charcoal} strokeWidth={1.9} />
                         </Animated.View>
                       </View>
@@ -838,7 +901,7 @@ export default function DiaryScreen({
       {/* Floating action button — visible ONLY for today's date */}
       {isToday && !editorOpen ? (
         <Pressable
-          onPress={openTodayEditor}
+          onPress={handleFabEditPress}
           accessibilityRole="button"
           accessibilityLabel={selectedHasEntry ? "Edit today's diary entry" : "New diary entry"}
           className="absolute right-5 h-14 w-14 items-center justify-center rounded-2xl active:scale-95"
@@ -852,11 +915,9 @@ export default function DiaryScreen({
             elevation: 6,
           }}
         >
-          {selectedHasEntry ? (
-            <Pencil size={21} color={theme.surface} strokeWidth={2.3} />
-          ) : (
-            <Plus size={24} color={theme.surface} strokeWidth={2.5} />
-          )}
+          <Animated.View style={fabPenAnimatedStyle}>
+            <PenLine size={22} color={theme.surface} strokeWidth={2.2} />
+          </Animated.View>
         </Pressable>
       ) : null}
 
@@ -1111,6 +1172,101 @@ export default function DiaryScreen({
         </GestureHandlerRootView>
       </Modal>
 
+      {/* Anchored top-right overflow menu replacing the standalone header lock icon */}
+      <Modal
+        visible={moreMenuOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setMoreMenuOpen(false)}
+      >
+        <View className="flex-1">
+          <Pressable
+            className="absolute inset-0"
+            onPress={() => setMoreMenuOpen(false)}
+            accessibilityRole="button"
+            accessibilityLabel="Close menu"
+          />
+          <View
+            className="absolute right-5 top-16 min-w-[196px] overflow-hidden rounded-2xl p-1.5"
+            style={{
+              backgroundColor: theme.surface,
+              borderWidth: 1,
+              borderColor: hexToRgba(theme.slate, 0.35),
+              shadowColor: "#121212",
+              shadowOpacity: 0.16,
+              shadowRadius: 14,
+              shadowOffset: { width: 0, height: 6 },
+              elevation: 10,
+            }}
+          >
+            {!passcodeConfigured ? (
+              <Pressable
+                onPress={() => {
+                  setMoreMenuOpen(false);
+                  handleLockButtonPress();
+                }}
+                accessibilityRole="button"
+                accessibilityLabel="Set diary lock"
+                className="flex-row items-center gap-2.5 rounded-xl px-3.5 py-2.5 active:opacity-65"
+              >
+                <Lock size={16} color={theme.charcoal} strokeWidth={2.1} />
+                <Text className="text-[13.5px] font-semibold" style={{ color: theme.ink }}>
+                  Set diary lock
+                </Text>
+              </Pressable>
+            ) : isLockedWithCode ? (
+              <Pressable
+                onPress={() => {
+                  setMoreMenuOpen(false);
+                  handleLockButtonPress();
+                }}
+                accessibilityRole="button"
+                accessibilityLabel="Unlock diary"
+                className="flex-row items-center gap-2.5 rounded-xl px-3.5 py-2.5 active:opacity-65"
+              >
+                <LockOpen size={16} color={theme.charcoal} strokeWidth={2.1} />
+                <Text className="text-[13.5px] font-semibold" style={{ color: theme.ink }}>
+                  Unlock diary
+                </Text>
+              </Pressable>
+            ) : (
+              <>
+                <Pressable
+                  onPress={() => {
+                    setMoreMenuOpen(false);
+                    setLocked(true);
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel="Lock diary now"
+                  className="flex-row items-center gap-2.5 rounded-xl px-3.5 py-2.5 active:opacity-65"
+                >
+                  <Lock size={16} color={theme.charcoal} strokeWidth={2.1} />
+                  <Text className="text-[13.5px] font-semibold" style={{ color: theme.ink }}>
+                    Lock now
+                  </Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => {
+                    setMoreMenuOpen(false);
+                    setPasscodeDraft("");
+                    setLockError(null);
+                    setLockModal("remove");
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel="Remove passcode"
+                  className="flex-row items-center gap-2.5 rounded-xl px-3.5 py-2.5 active:opacity-65"
+                >
+                  <LockOpen size={16} color="#8F3D34" strokeWidth={2.1} />
+                  <Text className="text-[13.5px] font-semibold" style={{ color: "#8F3D34" }}>
+                    Remove passcode
+                  </Text>
+                </Pressable>
+              </>
+            )}
+          </View>
+        </View>
+      </Modal>
+
       {/* Optional in-memory session privacy lock modal */}
       <Modal
         visible={lockModal !== null}
@@ -1196,41 +1352,67 @@ export default function DiaryScreen({
                       : "Enter your passcode to view or edit your diary page."}
                 </Text>
 
-                <TextInput
-                  autoFocus
-                  secureTextEntry
-                  value={passcodeDraft}
-                  onChangeText={(value) => {
-                    setPasscodeDraft(value);
-                    setLockError(null);
-                  }}
-                  placeholder={lockModal === "setup" ? "Passcode (min 4 characters)" : "Enter passcode"}
-                  placeholderTextColor={theme.slate}
-                  maxLength={12}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  className="mt-4 rounded-2xl border px-4 py-3 text-[15px] font-semibold"
-                  style={{ borderColor: theme.slate, backgroundColor: theme.surface, color: theme.ink }}
-                  accessibilityLabel="Diary passcode"
-                />
-
-                {lockModal === "setup" ? (
+                <View
+                  className="mt-4 flex-row items-center rounded-2xl border pl-4 pr-2"
+                  style={{ borderColor: theme.slate, backgroundColor: theme.surface }}
+                >
                   <TextInput
-                    secureTextEntry
-                    value={passcodeConfirm}
+                    autoFocus
+                    secureTextEntry={!showPasscode}
+                    value={passcodeDraft}
                     onChangeText={(value) => {
-                      setPasscodeConfirm(value);
+                      setPasscodeDraft(value);
                       setLockError(null);
                     }}
-                    placeholder="Confirm passcode"
+                    placeholder={lockModal === "setup" ? "Passcode (min 4 characters)" : "Enter passcode"}
                     placeholderTextColor={theme.slate}
                     maxLength={12}
                     autoCapitalize="none"
                     autoCorrect={false}
-                    className="mt-2.5 rounded-2xl border px-4 py-3 text-[15px] font-semibold"
-                    style={{ borderColor: theme.slate, backgroundColor: theme.surface, color: theme.ink }}
-                    accessibilityLabel="Confirm diary passcode"
+                    className="flex-1 py-3 pr-2 text-[15px] font-semibold"
+                    style={{ color: theme.ink }}
+                    accessibilityLabel="Diary passcode"
                   />
+                  <Pressable
+                    onPress={() => setShowPasscode((prev) => !prev)}
+                    accessibilityRole="button"
+                    accessibilityLabel={showPasscode ? "Hide passcode" : "Show passcode"}
+                    className="h-9 w-9 items-center justify-center rounded-xl active:opacity-70"
+                  >
+                    <VisibilityEyeIcon open={showPasscode} size={22} color={theme.muted} />
+                  </Pressable>
+                </View>
+
+                {lockModal === "setup" ? (
+                  <View
+                    className="mt-2.5 flex-row items-center rounded-2xl border pl-4 pr-2"
+                    style={{ borderColor: theme.slate, backgroundColor: theme.surface }}
+                  >
+                    <TextInput
+                      secureTextEntry={!showPasscodeConfirm}
+                      value={passcodeConfirm}
+                      onChangeText={(value) => {
+                        setPasscodeConfirm(value);
+                        setLockError(null);
+                      }}
+                      placeholder="Confirm passcode"
+                      placeholderTextColor={theme.slate}
+                      maxLength={12}
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      className="flex-1 py-3 pr-2 text-[15px] font-semibold"
+                      style={{ color: theme.ink }}
+                      accessibilityLabel="Confirm diary passcode"
+                    />
+                    <Pressable
+                      onPress={() => setShowPasscodeConfirm((prev) => !prev)}
+                      accessibilityRole="button"
+                      accessibilityLabel={showPasscodeConfirm ? "Hide confirm passcode" : "Show confirm passcode"}
+                      className="h-9 w-9 items-center justify-center rounded-xl active:opacity-70"
+                    >
+                      <VisibilityEyeIcon open={showPasscodeConfirm} size={22} color={theme.muted} />
+                    </Pressable>
+                  </View>
                 ) : null}
 
                 {lockError ? (

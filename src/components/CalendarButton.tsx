@@ -10,7 +10,13 @@ import { CalendarDays } from "lucide-react-native";
 import { hexToRgba } from "../theme/themes";
 import { useTheme } from "../theme/useTheme";
 
-export default function CalendarButton({ onPress }: { onPress: () => void }) {
+export default function CalendarButton({
+  onPress,
+  iconOnly = false,
+}: {
+  onPress: () => void;
+  iconOnly?: boolean;
+}) {
   const theme = useTheme();
   const sweep = useSharedValue(0);
   const sweepOpacity = useSharedValue(0);
@@ -38,17 +44,21 @@ export default function CalendarButton({ onPress }: { onPress: () => void }) {
   }, [sweep, sweepKey, sweepOpacity]);
 
   const handlePress = useCallback(() => {
+    if (iconOnly) {
+      onPress();
+      return;
+    }
     setSweepKey((k) => k + 1);
     if (openTimer.current) clearTimeout(openTimer.current);
     openTimer.current = setTimeout(() => {
       openTimer.current = null;
       onPress();
     }, 380);
-  }, [onPress]);
+  }, [iconOnly, onPress]);
 
   const sweepStyle = useAnimatedStyle(() => ({
     opacity: sweepOpacity.value,
-    transform: [{ scale: sweep.value * 12 }],
+    transform: [{ scale: sweep.value * (iconOnly ? 8 : 12) }],
   }));
 
   return (
@@ -61,31 +71,41 @@ export default function CalendarButton({ onPress }: { onPress: () => void }) {
         flexDirection: "row",
         alignItems: "center",
         justifyContent: "center",
-        minWidth: 108,
-        paddingHorizontal: 14,
+        width: iconOnly ? 44 : undefined,
+        minWidth: iconOnly ? undefined : 108,
+        paddingHorizontal: iconOnly ? 0 : 14,
         borderRadius: 16,
-        backgroundColor: theme.charcoal,
-        borderWidth: 1,
-        borderColor: hexToRgba(theme.surface, 0.25),
+        backgroundColor: iconOnly ? "transparent" : theme.charcoal,
+        borderWidth: iconOnly ? 0 : 1,
+        borderColor: iconOnly ? "transparent" : hexToRgba(theme.surface, 0.25),
       }}
     >
-      <Animated.View
-        pointerEvents="none"
-        style={[
-          {
-            position: "absolute",
-            right: -12,
-            bottom: -12,
-            width: 24,
-            height: 24,
-            borderRadius: 12,
-            backgroundColor: theme.slate,
-          },
-          sweepStyle,
-        ]}
+      {iconOnly ? null : (
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            {
+              position: "absolute",
+              right: -12,
+              bottom: -12,
+              width: 24,
+              height: 24,
+              borderRadius: 12,
+              backgroundColor: theme.slate,
+            },
+            sweepStyle,
+          ]}
+        />
+      )}
+      <CalendarDays
+        size={iconOnly ? 20 : 17}
+        color={iconOnly ? theme.charcoal : theme.surface}
+        strokeWidth={iconOnly ? 2.1 : 2}
+        style={iconOnly ? undefined : { marginRight: 7 }}
       />
-      <CalendarDays size={17} color={theme.surface} style={{ marginRight: 7 }} />
-      <Text style={{ fontSize: 12.5, fontWeight: "700", color: theme.surface }}>Calendar</Text>
+      {iconOnly ? null : (
+        <Text style={{ fontSize: 12.5, fontWeight: "700", color: theme.surface }}>Calendar</Text>
+      )}
     </Pressable>
   );
 }

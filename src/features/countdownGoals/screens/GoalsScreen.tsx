@@ -28,8 +28,8 @@ import {
   Flame,
   Info,
   Pause,
+  PenLine,
   Play,
-  Plus,
   Pointer,
   SquarePen,
   Target,
@@ -496,7 +496,7 @@ export default function GoalsScreen({
             elevation: 6,
           }}
         >
-          <Plus size={24} color={theme.surface} strokeWidth={2.5} />
+          <PenLine size={22} color={theme.surface} strokeWidth={2.2} />
         </Pressable>
       ) : null}
 

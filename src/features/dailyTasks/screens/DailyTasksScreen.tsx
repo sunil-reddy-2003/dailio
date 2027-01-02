@@ -14,7 +14,7 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 import Svg, { Circle } from "react-native-svg";
-import { CheckCircle2, ChevronLeft, ChevronRight, ClipboardList, Plus } from "lucide-react-native";
+import { CheckCircle2, ChevronLeft, ChevronRight, ClipboardList, PenLine, Plus } from "lucide-react-native";
 import { DeletedTaskSnapshot, listDailyTasksSync, listTaskDates } from "../data/dailyTasks";
 import { syncDailyTasksWidget } from "../../../widgets/dailyTasksWidgetBridge";
 import CalendarButton from "../../../components/CalendarButton";
@@ -518,7 +518,7 @@ export default function DailyTasksScreen({ composerVisible, onOpenComposer, onRe
           elevation: 6,
         }}
       >
-        <Plus size={24} color={theme.surface} strokeWidth={2.5} />
+        <PenLine size={22} color={theme.surface} strokeWidth={2.2} />
       </Pressable>
     ) : null}
     {deletedTask ? <View className="absolute left-5 right-5 flex-row items-center justify-between rounded-2xl px-4 py-3.5" style={{ bottom: 108, backgroundColor: theme.charcoal }}><Text className="text-[13px] font-semibold" style={{ color: theme.surface }}>{deletedTask.series ? "Recurring task deleted" : "Task deleted"}</Text><Pressable onPress={() => { if (undoTimer.current) clearTimeout(undoTimer.current); void restoreTask(deletedTask); setDeletedTask(null); }}><Text className="px-2 py-1 text-[13px] font-extrabold" style={{ color: theme.mid }}>Undo</Text></Pressable></View> : null}

@@ -7,7 +7,8 @@ import Animated, {
   useSharedValue,
   withTiming,
 } from "react-native-reanimated";
-import { AlertCircle, Check, CheckCircle2, Eye, EyeOff } from "lucide-react-native";
+import { AlertCircle, Check, CheckCircle2 } from "lucide-react-native";
+import VisibilityEyeIcon from "../../../components/VisibilityEyeIcon";
 import { getPasswordChecks, getPasswordStrength } from "../services/authService";
 import { AVATAR_PRESETS, AvatarPresetId } from "../types/user";
 import { useTheme } from "../../../theme/useTheme";
@@ -262,11 +263,7 @@ export function PasswordInput({
           accessibilityLabel={visible ? `Hide ${label}` : `Show ${label}`}
           className="h-9 w-9 items-center justify-center rounded-xl active:opacity-70"
         >
-          {visible ? (
-            <EyeOff size={18} color={theme.muted} strokeWidth={2} />
-          ) : (
-            <Eye size={18} color={theme.muted} strokeWidth={2} />
-          )}
+          <VisibilityEyeIcon open={visible} size={23} color={theme.muted} />
         </Pressable>
       </View>
       {error ? (

@@ -2,16 +2,18 @@ import React, { ComponentRef, useCallback, useEffect, useRef, useState } from "r
 import {
   Keyboard,
   KeyboardAvoidingView,
+  LayoutChangeEvent,
   Platform,
   Pressable,
   StyleSheet,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
 } from "react-native";
 import Animated, {
   Easing,
-  runOnJS,
+  interpolate,
   useAnimatedStyle,
   useSharedValue,
   withSequence,
@@ -38,6 +40,11 @@ export default function DiaryPinSetupOverlay({
   onRegisterCloseHandler,
 }: DiaryPinSetupOverlayProps) {
   const theme = useTheme();
+  const windowDims = useWindowDimensions();
+  const [containerSize, setContainerSize] = useState({
+    width: Math.max(windowDims.width, 1),
+    height: Math.max(windowDims.height, 1),
+  });
   const [pinLength, setPinLength] = useState<PinLength>(4);
   const [step, setStep] = useState<PinStep>("enter");
   const [firstPin, setFirstPin] = useState("");
@@ -49,23 +56,37 @@ export default function DiaryPinSetupOverlay({
   const advanceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const closingRef = useRef(false);
 
-  const slideX = useSharedValue(28);
-  const opacity = useSharedValue(0);
+  const progress = useSharedValue(0);
   const shakeX = useSharedValue(0);
   const pillOffset = useSharedValue(0);
   const [pillWidth, setPillWidth] = useState(0);
 
   const currentValue = step === "enter" ? firstPin : confirmPin;
 
+  const handleContainerLayout = useCallback((event: LayoutChangeEvent) => {
+    const { width, height } = event.nativeEvent.layout;
+    if (width > 0 && height > 0) {
+      setContainerSize((prev) =>
+        prev.width === width && prev.height === height ? prev : { width, height },
+      );
+    }
+  }, []);
+
   useEffect(() => {
-    opacity.set(withTiming(1, { duration: 220, easing: Easing.out(Easing.cubic) }));
-    slideX.set(withTiming(0, { duration: 240, easing: Easing.out(Easing.cubic) }));
-    const timer = setTimeout(() => inputRef.current?.focus(), 220);
+    progress.set(
+      withTiming(1, {
+        duration: 380,
+        easing: Easing.bezier(0.22, 1, 0.36, 1),
+      }),
+    );
+    const timer = setTimeout(() => {
+      if (!closingRef.current) inputRef.current?.focus();
+    }, 400);
     return () => {
       clearTimeout(timer);
       if (advanceTimerRef.current) clearTimeout(advanceTimerRef.current);
     };
-  }, [opacity, slideX]);
+  }, [progress]);
 
   useEffect(() => {
     pillOffset.set(
@@ -76,18 +97,17 @@ export default function DiaryPinSetupOverlay({
     );
   }, [pillOffset, pinLength]);
 
-  const animateClose = useCallback(() => {
-    if (closingRef.current) return;
-    closingRef.current = true;
-    Keyboard.dismiss();
-    if (advanceTimerRef.current) clearTimeout(advanceTimerRef.current);
-    opacity.set(withTiming(0, { duration: 180, easing: Easing.in(Easing.cubic) }));
-    slideX.set(
-      withTiming(28, { duration: 190, easing: Easing.in(Easing.cubic) }, (finished) => {
-        if (finished) runOnJS(onClose)();
-      }),
-    );
-  }, [onClose, opacity, slideX]);
+  const animateClose = useCallback(
+    (afterClose?: () => void) => {
+      if (closingRef.current) return;
+      closingRef.current = true;
+      Keyboard.dismiss();
+      if (advanceTimerRef.current) clearTimeout(advanceTimerRef.current);
+      if (afterClose) afterClose();
+      else onClose();
+    },
+    [onClose],
+  );
 
   const goBack = useCallback(() => {
     if (advanceTimerRef.current) {
@@ -166,8 +186,7 @@ export default function DiaryPinSetupOverlay({
       if (digits === firstPin) {
         advanceTimerRef.current = setTimeout(() => {
           advanceTimerRef.current = null;
-          Keyboard.dismiss();
-          onComplete(digits);
+          animateClose(() => onComplete(digits));
         }, 160);
       } else {
         triggerShake();
@@ -181,9 +200,26 @@ export default function DiaryPinSetupOverlay({
     }
   };
 
-  const overlayStyle = useAnimatedStyle(() => ({
-    opacity: opacity.value,
-    transform: [{ translateX: slideX.value }],
+  const scrimStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(progress.value, [0, 1], [0, 0.14], "clamp"),
+  }));
+
+  // Anchor scale to top-right (W, 0) so open expands diagonally to bottom-left.
+  const overlayStyle = useAnimatedStyle(() => {
+    const s = interpolate(progress.value, [0, 1], [0.06, 1], "clamp");
+    return {
+      opacity: interpolate(progress.value, [0, 0.16, 1], [0, 0.94, 1], "clamp"),
+      borderBottomLeftRadius: interpolate(progress.value, [0, 0.82, 1], [36, 18, 0], "clamp"),
+      transform: [
+        { translateX: ((1 - s) * containerSize.width) / 2 },
+        { translateY: -((1 - s) * containerSize.height) / 2 },
+        { scale: s },
+      ],
+    };
+  });
+
+  const contentFadeStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(progress.value, [0.18, 0.72], [0, 1], "clamp"),
   }));
 
   const boxesStyle = useAnimatedStyle(() => ({
@@ -199,22 +235,36 @@ export default function DiaryPinSetupOverlay({
   const boxGap = pinLength === 4 ? 12 : 8;
 
   return (
-    <Animated.View
-      style={[
-        {
-          position: "absolute",
-          top: 0,
-          right: 0,
-          bottom: 0,
-          left: 0,
-          zIndex: 65,
-          elevation: 65,
-        },
-        overlayStyle,
-      ]}
+    <View
+      onLayout={handleContainerLayout}
+      style={{
+        position: "absolute",
+        top: 0,
+        right: 0,
+        bottom: 0,
+        left: 0,
+        zIndex: 65,
+        elevation: 65,
+      }}
     >
-      <ScreenGradientBackground />
+      <Animated.View
+        pointerEvents="none"
+        style={[
+          StyleSheet.absoluteFill,
+          { backgroundColor: "#121212" },
+          scrimStyle,
+        ]}
+      />
+      <Animated.View
+        style={[
+          StyleSheet.absoluteFill,
+          { overflow: "hidden" },
+          overlayStyle,
+        ]}
+      >
+      <ScreenGradientBackground width={containerSize.width} height={containerSize.height} />
 
+      <Animated.View style={[{ flex: 1 }, contentFadeStyle]}>
       <KeyboardAvoidingView
         className="flex-1"
         behavior={Platform.OS === "ios" ? "padding" : undefined}
@@ -444,6 +494,8 @@ export default function DiaryPinSetupOverlay({
           </Text>
         </View>
       </KeyboardAvoidingView>
-    </Animated.View>
+      </Animated.View>
+      </Animated.View>
+    </View>
   );
 }

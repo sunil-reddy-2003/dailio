@@ -1,7 +1,7 @@
 import { hexToRgba } from "../../../theme/themes";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useTheme } from "../../../theme/useTheme";
-import { Modal, Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import Animated, { SharedValue, interpolate, useAnimatedStyle } from "react-native-reanimated";
 import Svg, {
   Circle,
@@ -410,30 +410,42 @@ const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);  useEffec
   }
 
   return (
-    <ScrollView
-      ref={scrollRef}
-      className="flex-1"
-      contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 120, paddingTop: 12 }}
-      showsVerticalScrollIndicator={false}
-    >
+    <View className="flex-1">
       {/* Top Bar: title is pinned to the exact spot where the moving title stops */}
-      <View style={{ height: 40, marginBottom: 16 }}>
-        <Pressable
-          onPress={onBack}
-          accessibilityRole="button"
-          accessibilityLabel="Back to profile"
-          className="items-center justify-center active:opacity-60"
-          style={{ width: 40, height: 40 }}
-        >
-          <Undo2 size={21} color="#121212" strokeWidth={2.2} />
-        </Pressable>
-        <Animated.Text
-          numberOfLines={1}
-          style={[DETAIL_TITLE, { position: "absolute", left: 52, top: 7 }, realSharedTextStyle]}
-        >
-          {title}
-        </Animated.Text>
+      <View
+        style={{
+          backgroundColor: "#FFFFFF",
+          borderBottomWidth: StyleSheet.hairlineWidth,
+          borderBottomColor: hexToRgba(theme.slate, 0.2),
+          paddingHorizontal: 20,
+          paddingTop: 12,
+          paddingBottom: 3,
+        }}
+      >
+        <View style={{ height: 40 }}>
+          <Pressable
+            onPress={onBack}
+            accessibilityRole="button"
+            accessibilityLabel="Back to profile"
+            className="items-center justify-center active:opacity-60"
+            style={{ width: 40, height: 40 }}
+          >
+            <Undo2 size={21} color="#121212" strokeWidth={2.2} />
+          </Pressable>
+          <Animated.Text
+            numberOfLines={1}
+            style={[DETAIL_TITLE, { position: "absolute", left: 52, top: 7 }, realSharedTextStyle]}
+          >
+            {title}
+          </Animated.Text>
+        </View>
       </View>
+      <ScrollView
+        ref={scrollRef}
+        className="flex-1"
+        contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 120, paddingTop: 12 }}
+        showsVerticalScrollIndicator={false}
+      >
 
       {/* Hero Card — Filter Dropdown sits inside at the top-right slot for Daily tasks */}
       <View className="rounded-[24px]" style={[theme.frostedCard, { padding: 20 }]}>
@@ -943,7 +955,8 @@ const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);  useEffec
           </View>
         </View>
       </Modal>
-    </ScrollView>
+      </ScrollView>
+    </View>
   );
 }
 

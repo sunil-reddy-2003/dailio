@@ -2,7 +2,8 @@ import "./global.css";
 import React, { ComponentRef, useCallback, useEffect, useRef, useState } from "react";
 import { AppState, BackHandler, Keyboard, Linking, Platform, Pressable, Text, TextInput, View } from "react-native";
 import type { TextInputInstance } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
+import { StatusBar } from "expo-status-bar";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import { CheckCircle2, Info } from "lucide-react-native";
@@ -48,15 +49,18 @@ import { StreakGoal } from "./src/features/countdownGoals/types/goal";
 
 export default function App() {
   return (
-    <AuthProvider>
-      <AppShell />
-    </AuthProvider>
+    <SafeAreaProvider>
+      <AuthProvider>
+        <AppShell />
+      </AuthProvider>
+    </SafeAreaProvider>
   );
 }
 
 function AppShell() {
   const { accountVersion } = useAuth();
   const theme = useTheme();
+  const insets = useSafeAreaInsets();
   const [tab, setTab] = useState<NavTab>("home");
   const [mountedTabs, setMountedTabs] = useState<Set<NavTab>>(() => new Set(["home"]));
   const [keyboardVisible, setKeyboardVisible] = useState(false);
@@ -499,7 +503,19 @@ function AppShell() {
   );
 
   return <GestureHandlerRootView style={{ flex: 1, backgroundColor: theme.surface }}>
+    <StatusBar style="dark" />
     <ScreenGradientBackground />
+    <View
+      pointerEvents="none"
+      style={{
+        position: "absolute",
+        top: 0,
+        left: 0,
+        right: 0,
+        height: insets.top,
+        backgroundColor: "#FFFFFF",
+      }}
+    />
     <SafeAreaView style={{ flex: 1, backgroundColor: "transparent" }} edges={["top", "left", "right", "bottom"]}>
       <View className="flex-1">
         <View className="relative flex-1">

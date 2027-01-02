@@ -260,7 +260,7 @@ export default function GoalsScreen({
     <View className="flex-1" pointerEvents={composerVisible ? "none" : "auto"}>
       <ScreenHeader title="Keep becoming" subtitle="Time moves at your pace." />
 
-      <View className="px-5 pb-3">
+      <View className="px-5 pb-3 pt-3">
         <View
           onLayout={handleSegmentLayout}
           className="relative flex-row rounded-2xl"

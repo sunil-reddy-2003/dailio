@@ -1,7 +1,8 @@
 import React, { memo } from "react";
-import { Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import { useAuth } from "../features/user/context/AuthContext";
 import { UserAvatar } from "../features/user/components/AuthFormFields";
+import { hexToRgba } from "../theme/themes";
 import { useTheme } from "../theme/useTheme";
 
 interface ScreenHeaderProps {
@@ -15,7 +16,14 @@ function ScreenHeader({ title, subtitle, right }: ScreenHeaderProps) {
   const theme = useTheme();
 
   return (
-    <View className="flex-row items-center justify-between px-5 pb-4 pt-5">
+    <View
+      className="flex-row items-center justify-between px-5 pb-1.5 pt-3"
+      style={{
+        backgroundColor: "#FFFFFF",
+        borderBottomWidth: StyleSheet.hairlineWidth,
+        borderBottomColor: hexToRgba(theme.slate, 0.2),
+      }}
+    >
       <View className="min-w-0 flex-1 flex-row items-center gap-3 pr-2">
         <View className="shrink-0">
           <UserAvatar

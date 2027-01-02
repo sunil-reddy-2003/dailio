@@ -1,7 +1,7 @@
 import { hexToRgba } from "../../../theme/themes";
 import React, { useCallback, useEffect, useState } from "react";
 import { useTheme } from "../../../theme/useTheme";
-import { Pressable, ScrollView, Switch, Text, TextInput, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from "react-native";
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -170,13 +170,15 @@ export function EditProfileView({
   };
 
   return (
-    <ScrollView
-      className="flex-1"
-      contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 120, paddingTop: 12 }}
-      keyboardShouldPersistTaps="handled"
-      showsVerticalScrollIndicator={false}
-    >
-      <View className="mb-5 flex-row items-center gap-3">
+    <View className="flex-1">
+      <View
+        className="flex-row items-center gap-3 px-5 pb-1 pt-2"
+        style={{
+          backgroundColor: "#FFFFFF",
+          borderBottomWidth: StyleSheet.hairlineWidth,
+          borderBottomColor: hexToRgba(theme.slate, 0.2),
+        }}
+      >
         <Pressable
           onPress={onBack}
           accessibilityRole="button"
@@ -189,6 +191,12 @@ export function EditProfileView({
           Edit profile
         </Text>
       </View>
+      <ScrollView
+        className="flex-1"
+        contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 120, paddingTop: 16 }}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
 
       <View className="rounded-[26px] p-5" style={theme.frostedCard}>
         {status !== "authenticated" || !user ? (
@@ -490,7 +498,8 @@ export function EditProfileView({
           </>
         )}
       </View>
-    </ScrollView>
+      </ScrollView>
+    </View>
   );
 }
 
@@ -505,13 +514,16 @@ export default function SettingsView({ onBack }: { onBack: () => void }) {
   };
 
   return (
-    <ScrollView
-      className="flex-1"
-      contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 120, paddingTop: 12 }}
-      showsVerticalScrollIndicator={false}
-    >
+    <View className="flex-1">
       {/* Top Bar matching Frame 2 */}
-      <View className="mb-6 flex-row items-center gap-3">
+      <View
+        className="flex-row items-center gap-3 px-5 pb-1 pt-2"
+        style={{
+          backgroundColor: "#FFFFFF",
+          borderBottomWidth: StyleSheet.hairlineWidth,
+          borderBottomColor: hexToRgba(theme.slate, 0.2),
+        }}
+      >
         <Pressable
           onPress={onBack}
           accessibilityRole="button"
@@ -524,6 +536,11 @@ export default function SettingsView({ onBack }: { onBack: () => void }) {
           Settings
         </Text>
       </View>
+      <ScrollView
+        className="flex-1"
+        contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 120, paddingTop: 18 }}
+        showsVerticalScrollIndicator={false}
+      >
 
       {/* Accordion Sections */}
       <AccordionItem
@@ -668,7 +685,8 @@ export default function SettingsView({ onBack }: { onBack: () => void }) {
           <InfoRow label="Architecture" value="Local-first" last />
         </View>
       </AccordionItem>
-    </ScrollView>
+      </ScrollView>
+    </View>
   );
 }
 

@@ -4,6 +4,7 @@ import {
   KeyboardAvoidingView,
   Platform,
   Pressable,
+  StyleSheet,
   Text,
   TextInput,
   View,
@@ -219,7 +220,14 @@ export default function DiaryPinSetupOverlay({
         behavior={Platform.OS === "ios" ? "padding" : undefined}
       >
         {/* Top bar */}
-        <View className="flex-row items-center justify-between px-4 pb-2 pt-4">
+        <View
+          className="flex-row items-center justify-between px-4 pb-1 pt-2"
+          style={{
+            backgroundColor: "#FFFFFF",
+            borderBottomWidth: StyleSheet.hairlineWidth,
+            borderBottomColor: hexToRgba(theme.slate, 0.2),
+          }}
+        >
           <Pressable
             onPress={() => void goBack()}
             hitSlop={6}

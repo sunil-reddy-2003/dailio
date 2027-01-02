@@ -675,7 +675,7 @@ export default function DiaryScreen({
       />
 
       {/* Minimal 7-day weekday strip with green (saved), red (missed/today empty), neutral (future) dots */}
-      <View className="flex-row items-center px-4 pb-3 pt-1">
+      <View className="flex-row items-center px-4 pb-3 pt-2.5">
         {weekDates.map((date) => {
           const key = toDiaryDateKey(date);
           const isTodayItem = key === todayKey;

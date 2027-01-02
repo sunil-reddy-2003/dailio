@@ -1,7 +1,7 @@
 import { hexToRgba } from "../../../theme/themes";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTheme } from "../../../theme/useTheme";
-import { LayoutChangeEvent, Pressable, ScrollView, Text, View } from "react-native";
+import { LayoutChangeEvent, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, {
   runOnJS,
@@ -258,14 +258,16 @@ export default function AuthView({ mode, onModeChange, onSuccess, onBack }: Auth
   return (
     <View className="flex-1">
     <GestureDetector gesture={authSwipeGesture}>
-    <ScrollView
-      className="flex-1"
-      contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 120, paddingTop: 12 }}
-      keyboardShouldPersistTaps="handled"
-      showsVerticalScrollIndicator={false}
-    >
+    <View className="flex-1">
       {/* Top Bar: Bare back arrow */}
-      <View className="mb-3 flex-row items-center">
+      <View
+        className="flex-row items-center px-5 pb-1 pt-2"
+        style={{
+          backgroundColor: "#FFFFFF",
+          borderBottomWidth: StyleSheet.hairlineWidth,
+          borderBottomColor: hexToRgba(theme.slate, 0.2),
+        }}
+      >
         <Pressable
           onPress={forgotMode ? () => { setForgotMode(false); setError(null); setInfoMessage(null); } : onBack}
           accessibilityRole="button"
@@ -275,6 +277,12 @@ export default function AuthView({ mode, onModeChange, onSuccess, onBack }: Auth
           <Undo2 size={21} color="#121212" strokeWidth={2.2} />
         </Pressable>
       </View>
+      <ScrollView
+        className="flex-1"
+        contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 120, paddingTop: 18 }}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
 
       {/* Top Pill Switcher (Sign in | Sign up) */}
       <View
@@ -513,6 +521,7 @@ export default function AuthView({ mode, onModeChange, onSuccess, onBack }: Auth
       ) : null}
       </Animated.View>
     </ScrollView>
+    </View>
     </GestureDetector>
     {error ? (
       <View

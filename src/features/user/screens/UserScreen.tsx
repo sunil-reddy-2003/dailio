@@ -403,16 +403,20 @@ export default function UserScreen({
 
   return (
     <View ref={containerRef} onLayout={handleContainerLayout} className="relative flex-1">
-      <ScrollView
-        ref={mainScrollRef}
+      <View
         className="flex-1"
         pointerEvents={route === "main" ? "auto" : "none"}
         accessibilityElementsHidden={route !== "main"}
         importantForAccessibility={route === "main" ? "auto" : "no-hide-descendants"}
-        contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 120, paddingTop: 12 }}
-        showsVerticalScrollIndicator={false}
       >
-        <View className="flex-row items-center justify-between">
+        <View
+          className="flex-row items-center justify-between px-5 pb-1 pt-2"
+          style={{
+            backgroundColor: "#FFFFFF",
+            borderBottomWidth: StyleSheet.hairlineWidth,
+            borderBottomColor: hexToRgba(theme.slate, 0.2),
+          }}
+        >
           <Pressable
             onPress={() => onAuthNavigateHome?.()}
             accessibilityRole="button"
@@ -430,6 +434,12 @@ export default function UserScreen({
             <PencilLine size={20} color="#121212" strokeWidth={2.1} />
           </Pressable>
         </View>
+        <ScrollView
+          ref={mainScrollRef}
+          className="flex-1"
+          contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 120, paddingTop: 14 }}
+          showsVerticalScrollIndicator={false}
+        >
 
         <View className="mb-6 mt-2 items-center">
           <View className="relative">
@@ -565,6 +575,7 @@ export default function UserScreen({
           )}
         </View>
       </ScrollView>
+      </View>
 
       {/* Sub-routes slide in right->left and out left->right while main ScrollView stays mounted */}
       {route !== "main" ? (

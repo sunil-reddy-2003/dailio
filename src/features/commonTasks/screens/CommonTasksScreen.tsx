@@ -35,7 +35,7 @@ interface CommonTasksScreenProps {
 }
 
 const LIST_CONTAINER_STYLE = { flex: 1 } as const;
-const LIST_CONTENT_STYLE = { flexGrow: 1, paddingHorizontal: 20, paddingTop: 4, paddingBottom: 96 } as const;
+const LIST_CONTENT_STYLE = { flexGrow: 1, paddingHorizontal: 20, paddingTop: 12, paddingBottom: 96 } as const;
 const keyExtractor = (item: CommonTask) => item.id;
 
 function CommonTasksScreen({ tasks, loading, error, refresh, toggleTask, deleteTask, reorderTasks, composerVisible, onAddNote, onEditNote }: CommonTasksScreenProps) {

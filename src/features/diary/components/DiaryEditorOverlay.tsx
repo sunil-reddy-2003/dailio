@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Alert, Keyboard, Platform, Pressable, ScrollView, Text, useWindowDimensions, View } from "react-native";
+import { Alert, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import type { ComponentRef } from "react";
 import Animated, { Easing, runOnJS, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import * as ImagePicker from "expo-image-picker";
@@ -752,8 +752,12 @@ export default function DiaryEditorOverlay({
           <View style={{ flex: 1, paddingBottom: kbOverlap, backgroundColor: theme.surface }}>
 
           <View
-            className="flex-row items-center justify-between px-3 py-2.5"
-            style={{ borderBottomWidth: 1, borderBottomColor: hexToRgba(theme.slate, 0.22) }}
+            className="flex-row items-center justify-between px-3 pb-1 pt-2"
+            style={{
+              backgroundColor: "#FFFFFF",
+              borderBottomWidth: StyleSheet.hairlineWidth,
+              borderBottomColor: hexToRgba(theme.slate, 0.2),
+            }}
           >
             <Pressable
               onPress={requestClose}

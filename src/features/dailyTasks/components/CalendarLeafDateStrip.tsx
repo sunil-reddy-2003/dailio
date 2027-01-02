@@ -241,7 +241,7 @@ export default function CalendarLeafDateStrip({
   );
 
   return (
-    <View className="flex-row items-center justify-between px-3 pb-3 pt-0.5">
+    <View className="flex-row items-center justify-between px-3 pb-3 pt-2.5">
       <Pressable
         onPress={() => onStepDay(-1)}
         accessibilityRole="button"

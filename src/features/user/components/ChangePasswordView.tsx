@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { hexToRgba } from "../../../theme/themes";
 import { useTheme } from "../../../theme/useTheme";
-import { Pressable, ScrollView, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { AlertCircle, Undo2 } from "lucide-react-native";
 import { useAuth } from "../context/AuthContext";
 import { validatePassword } from "../services/authService";
@@ -90,23 +91,30 @@ export default function ChangePasswordView({
 
   return (
     <View className="flex-1">
+      {/* Top Bar: Bare back arrow */}
+      <View
+        className="flex-row items-center px-5 pb-1 pt-2"
+        style={{
+          backgroundColor: "#FFFFFF",
+          borderBottomWidth: StyleSheet.hairlineWidth,
+          borderBottomColor: hexToRgba(theme.slate, 0.2),
+        }}
+      >
+        <Pressable
+          onPress={onBack}
+          accessibilityRole="button"
+          accessibilityLabel="Back to profile"
+          className="h-10 w-10 items-center justify-center active:opacity-60"
+        >
+          <Undo2 size={21} color="#121212" strokeWidth={2.2} />
+        </Pressable>
+      </View>
       <ScrollView
         className="flex-1"
-        contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 120, paddingTop: 12 }}
+        contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 120, paddingTop: 18 }}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        {/* Top Bar: Bare back arrow */}
-        <View className="mb-3 flex-row items-center">
-          <Pressable
-            onPress={onBack}
-            accessibilityRole="button"
-            accessibilityLabel="Back to profile"
-            className="h-10 w-10 items-center justify-center active:opacity-60"
-          >
-            <Undo2 size={21} color="#121212" strokeWidth={2.2} />
-          </Pressable>
-        </View>
 
         {/* Modern Minimal Header */}
         <View className="mb-6 items-center">

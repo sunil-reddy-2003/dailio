@@ -3,7 +3,7 @@ import { Alert, Keyboard, Platform, Pressable, ScrollView, Text, useWindowDimens
 import type { ComponentRef } from "react";
 import Animated, { Easing, runOnJS, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import * as ImagePicker from "expo-image-picker";
-import { Eye, Redo, Trash2, Undo, Undo2 } from "lucide-react-native";
+import { Eye, Redo, Trash2, Undo, Undo2, X } from "lucide-react-native";
 import { hexToRgba } from "../../../theme/themes";
 import { DIARY_PAPER_THEME } from "../diaryPaperTheme";
 import { cloneDiaryBlock } from "../data/diaryStore";
@@ -1213,6 +1213,16 @@ export default function DiaryEditorOverlay({
               onSetAlign={(align) => patchLines(() => ({ align }))}
               onPickGallery={() => void addPhotos(false)}
               onPickCamera={() => void addPhotos(true)}
+              onInsertSticker={(value) =>
+                insertBlock({
+                  id: makeId("stk"),
+                  type: "sticker",
+                  value,
+                  size: 52,
+                  align: "center",
+                  wrap: "block",
+                })
+              }
               onInsertDivider={() => insertBlock({ id: makeId("div"), type: "divider" })}
               onInsertTimestamp={insertTimestamp}
             />
@@ -1265,28 +1275,51 @@ export default function DiaryEditorOverlay({
               className="absolute inset-0 items-center justify-center px-6"
               style={{ backgroundColor: "rgba(18, 18, 18, 0.45)", zIndex: 80 }}
             >
-              <View className="w-full max-w-[320px] gap-2 rounded-[24px] p-5" style={{ backgroundColor: theme.surface }}>
-                <Text className="text-[18px] font-extrabold" style={{ color: theme.ink }}>
-                  Save changes?
-                </Text>
-                <Text className="mb-2 text-[13px] leading-5" style={{ color: theme.muted }}>
+              <Pressable
+                className="absolute inset-0"
+                onPress={() => setShowPrompt(false)}
+                accessibilityRole="button"
+                accessibilityLabel="Close save prompt"
+              />
+              <View className="w-full max-w-[320px] rounded-[24px] p-5" style={{ backgroundColor: theme.surface }}>
+                <View className="flex-row items-center justify-between gap-3">
+                  <Text className="flex-1 text-[18px] font-extrabold" style={{ color: theme.ink }}>
+                    Save changes?
+                  </Text>
+                  <Pressable
+                    onPress={() => setShowPrompt(false)}
+                    hitSlop={4}
+                    accessibilityRole="button"
+                    accessibilityLabel="Close and keep editing"
+                    className="h-9 w-9 shrink-0 items-center justify-center rounded-xl active:opacity-70"
+                    style={{ backgroundColor: theme.mid }}
+                  >
+                    <X size={18} color={theme.charcoal} strokeWidth={2.2} />
+                  </Pressable>
+                </View>
+                <Text className="mt-2.5 text-[13px] leading-5" style={{ color: theme.muted }}>
                   You have unsaved edits on today&apos;s diary page.
                 </Text>
-                <Pressable onPress={save} className="items-center rounded-xl py-3" style={{ backgroundColor: theme.charcoal }}>
-                  <Text className="text-[13px] font-bold" style={{ color: theme.surface }}>
-                    Save &amp; close
-                  </Text>
-                </Pressable>
-                <Pressable onPress={animateClose} className="items-center rounded-xl py-3" style={{ backgroundColor: "#F2D7D5" }}>
-                  <Text className="text-[13px] font-bold" style={{ color: "#8F3D34" }}>
-                    Discard edits
-                  </Text>
-                </Pressable>
-                <Pressable onPress={() => setShowPrompt(false)} className="items-center py-2.5">
-                  <Text className="text-[13px] font-semibold" style={{ color: theme.muted }}>
-                    Keep editing
-                  </Text>
-                </Pressable>
+                <View className="mt-5 flex-row gap-2.5">
+                  <Pressable
+                    onPress={animateClose}
+                    className="flex-1 items-center rounded-xl py-3 active:opacity-80"
+                    style={{ backgroundColor: "#F2D7D5" }}
+                  >
+                    <Text className="text-[13px] font-bold" style={{ color: "#8F3D34" }}>
+                      Don&apos;t save
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={save}
+                    className="flex-1 items-center rounded-xl py-3 active:opacity-85"
+                    style={{ backgroundColor: theme.charcoal }}
+                  >
+                    <Text className="text-[13px] font-bold" style={{ color: theme.surface }}>
+                      Save
+                    </Text>
+                  </Pressable>
+                </View>
               </View>
             </View>
           ) : null}

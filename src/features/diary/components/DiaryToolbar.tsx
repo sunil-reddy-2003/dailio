@@ -1,7 +1,9 @@
-import React, { useEffect, useMemo, useState } from "react";
-import { Modal, Platform, Pressable, ScrollView, Text, View } from "react-native";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { FlatList, Modal, Platform, Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import type { TextInputInstance } from "react-native";
 import Animated, {
   Easing,
+  interpolate,
   useAnimatedStyle,
   useSharedValue,
   withTiming,
@@ -28,8 +30,11 @@ import {
   ListOrdered,
   ListTodo,
   Quote,
+  Search,
+  SmilePlus,
   Strikethrough,
   Underline,
+  X,
 } from "lucide-react-native";
 import Svg, { Line, Path, Rect } from "react-native-svg";
 import { hexToRgba } from "../../../theme/themes";
@@ -42,6 +47,7 @@ import {
   DiaryTextStyle,
 } from "../types/diary";
 import { DIARY_FONTS } from "../utils/diaryFonts";
+import { DIARY_EMOJIS } from "../utils/diaryEmojis";
 import {
   ColorWheelIcon,
   DEFAULT_HIGHLIGHT_SWATCHES,
@@ -94,6 +100,7 @@ interface DiaryToolbarProps {
   onSetAlign: (align: DiaryTextAlign) => void;
   onPickGallery: () => void;
   onPickCamera: () => void;
+  onInsertSticker: (value: string) => void;
   onInsertDivider: () => void;
   onInsertTimestamp: () => void;
 }
@@ -217,13 +224,64 @@ export default function DiaryToolbar({
   onSetAlign,
   onPickGallery,
   onPickCamera,
+  onInsertSticker,
   onInsertDivider,
   onInsertTimestamp,
 }: DiaryToolbarProps) {
   const theme = DIARY_PAPER_THEME;
   const [pickerMode, setPickerMode] = useState<"color" | "highlight" | null>(null);
   const [fontMenuOpen, setFontMenuOpen] = useState(false);
+  const [stickerOpen, setStickerOpen] = useState(false);
+  const [emojiSearchOpen, setEmojiSearchOpen] = useState(false);
+  const [emojiQuery, setEmojiQuery] = useState("");
+  const [emojiRowWidth, setEmojiRowWidth] = useState(348);
+  const emojiSearchRef = useRef<TextInputInstance | null>(null);
+  const searchExpand = useSharedValue(0);
   const slideAnim = useSharedValue(0);
+
+  const filteredEmojis = useMemo(() => {
+    const q = emojiQuery.trim().toLowerCase();
+    if (!q) return DIARY_EMOJIS;
+    return DIARY_EMOJIS.filter((item) => item.k.includes(q) || item.e.includes(q));
+  }, [emojiQuery]);
+
+  const topRowEmojis = useMemo(() => DIARY_EMOJIS.slice(0, 8), []);
+  // Keep list stable during expand/collapse so FlatList never jumps mid-animation.
+  const gridEmojis = useMemo(
+    () => (emojiQuery.trim().length > 0 ? filteredEmojis : DIARY_EMOJIS.slice(8)),
+    [emojiQuery, filteredEmojis],
+  );
+
+  useEffect(() => {
+    searchExpand.set(
+      withTiming(emojiSearchOpen ? 1 : 0, {
+        duration: 280,
+        easing: Easing.bezier(0.22, 1, 0.36, 1),
+      }),
+    );
+    if (emojiSearchOpen) {
+      // Wait until most of the horizontal expansion finishes so the Android keyboard doesn't stutter it.
+      const timer = setTimeout(() => emojiSearchRef.current?.focus(), 200);
+      return () => clearTimeout(timer);
+    }
+    emojiSearchRef.current?.blur();
+  }, [emojiSearchOpen, searchExpand]);
+
+  const collapsedPillWidth = 32;
+  const pillLeft = Math.max(0, (emojiRowWidth / 9 - collapsedPillWidth) / 2);
+  const expandedPillWidth = Math.max(collapsedPillWidth, emojiRowWidth - pillLeft * 2);
+  const searchPillAnimStyle = useAnimatedStyle(() => ({
+    width: interpolate(searchExpand.value, [0, 1], [collapsedPillWidth, expandedPillWidth]),
+  }));
+
+  const searchContentAnimStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(searchExpand.value, [0.35, 1], [0, 1]),
+  }));
+
+  const topEmojiStripStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(searchExpand.value, [0, 0.55], [1, 0]),
+    transform: [{ translateX: searchExpand.value * 14 }],
+  }));
 
   const colorOptions = useMemo(
     () => [theme.ink, theme.charcoal, theme.muted, "#B24C43", "#2E9E5B", "#2C5E8A", "#7A52A0"],
@@ -231,6 +289,11 @@ export default function DiaryToolbar({
   );
 
   useEffect(() => {
+    if (activeMenu !== "media") {
+      setStickerOpen(false);
+      setEmojiSearchOpen(false);
+      setEmojiQuery("");
+    }
     slideAnim.set(0);
     slideAnim.set(
       withTiming(1, {
@@ -380,6 +443,13 @@ export default function DiaryToolbar({
           </PillOption>
           <PillOption active={false} onPress={onPickCamera} label="Take photo with camera">
             <Camera size={19} color={hexToRgba(theme.ink, 0.72)} strokeWidth={2.1} />
+          </PillOption>
+          <PillOption
+            active={stickerOpen}
+            onPress={() => setStickerOpen((prev) => !prev)}
+            label="Insert sticker"
+          >
+            <SmilePlus size={19} color={iconColor(stickerOpen)} strokeWidth={2.1} />
           </PillOption>
         </View>
       );
@@ -552,6 +622,194 @@ export default function DiaryToolbar({
         paddingBottom: Platform.OS === "ios" ? 10 : 6,
       }}
     >
+      {/* 9-column scrollable emoji keyboard drawer with expandable inline search */}
+      {stickerOpen && activeMenu === "media" ? (
+        <View
+          style={{
+            backgroundColor: theme.surface,
+            borderBottomWidth: 1,
+            borderBottomColor: hexToRgba(theme.slate, 0.25),
+            paddingHorizontal: 6,
+            paddingTop: 6,
+            paddingBottom: 4,
+          }}
+        >
+          {/* Row 1: Both layers stay mounted so the left search circle expands smoothly to full width */}
+          <View
+            onLayout={(e) => {
+              const nextW = e.nativeEvent.layout.width;
+              if (nextW > 0 && Math.abs(nextW - emojiRowWidth) > 1) {
+                setEmojiRowWidth(nextW);
+              }
+            }}
+            style={{ height: 40, marginBottom: 2, justifyContent: "center", overflow: "hidden" }}
+          >
+            {/* First 8 emojis fade and drift softly out as the search pill expands */}
+            <Animated.View
+              pointerEvents={emojiSearchOpen ? "none" : "auto"}
+              style={[
+                {
+                  flexDirection: "row",
+                  marginLeft: emojiRowWidth / 9,
+                  height: 38,
+                },
+                topEmojiStripStyle,
+              ]}
+            >
+              {topRowEmojis.map((item, idx) => (
+                <Pressable
+                  key={`${item.e}-${idx}`}
+                  onPress={() => {
+                    onInsertSticker(item.e);
+                    setStickerOpen(false);
+                    setEmojiSearchOpen(false);
+                    setEmojiQuery("");
+                    onActiveMenuChange(null);
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Insert ${item.e} emoji`}
+                  style={{
+                    width: "12.5%",
+                    height: 38,
+                    alignItems: "center",
+                    justifyContent: "center",
+                    borderRadius: 8,
+                  }}
+                  className="active:opacity-60"
+                >
+                  <Text style={{ fontSize: 22 }}>{item.e}</Text>
+                </Pressable>
+              ))}
+            </Animated.View>
+
+            {/* Expanding search pill overlaid smoothly from the exact left search slot */}
+            <Animated.View
+              style={[
+                {
+                  position: "absolute",
+                  left: pillLeft,
+                  top: 4,
+                  height: 32,
+                  borderRadius: 16,
+                  flexDirection: "row",
+                  alignItems: "center",
+                  overflow: "hidden",
+                  backgroundColor: hexToRgba(theme.mid, 0.72),
+                },
+                searchPillAnimStyle,
+              ]}
+            >
+              <Pressable
+                onPress={() => {
+                  if (!emojiSearchOpen) setEmojiSearchOpen(true);
+                  else emojiSearchRef.current?.focus();
+                }}
+                accessibilityRole="button"
+                accessibilityLabel="Search emojis"
+                style={{
+                  width: collapsedPillWidth,
+                  height: 32,
+                  flexShrink: 0,
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+                className="active:opacity-60"
+              >
+                <Search size={15} color={theme.charcoal} strokeWidth={2.3} />
+              </Pressable>
+
+              <Animated.View
+                pointerEvents={emojiSearchOpen ? "auto" : "none"}
+                style={[
+                  {
+                    width: Math.max(120, expandedPillWidth - collapsedPillWidth - 8),
+                    flexDirection: "row",
+                    alignItems: "center",
+                    paddingRight: 6,
+                  },
+                  searchContentAnimStyle,
+                ]}
+              >
+                <TextInput
+                  ref={emojiSearchRef}
+                  value={emojiQuery}
+                  onChangeText={setEmojiQuery}
+                  placeholder="Search emojis..."
+                  placeholderTextColor={theme.muted}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  style={{
+                    flex: 1,
+                    paddingVertical: 0,
+                    paddingLeft: 2,
+                    fontSize: 13,
+                    color: theme.ink,
+                    includeFontPadding: false,
+                  }}
+                  accessibilityLabel="Search emojis"
+                />
+                <Pressable
+                  onPress={() => {
+                    if (emojiQuery.length > 0) setEmojiQuery("");
+                    else setEmojiSearchOpen(false);
+                  }}
+                  hitSlop={6}
+                  accessibilityRole="button"
+                  accessibilityLabel={emojiQuery.length > 0 ? "Clear search" : "Close search"}
+                  className="ml-1 h-6 w-6 shrink-0 items-center justify-center rounded-full active:opacity-60"
+                >
+                  <X size={14} color={theme.charcoal} strokeWidth={2.4} />
+                </Pressable>
+              </Animated.View>
+            </Animated.View>
+          </View>
+
+          {emojiSearchOpen && gridEmojis.length === 0 ? (
+            <View style={{ height: 114, alignItems: "center", justifyContent: "center" }}>
+              <Text style={{ fontSize: 12.5, color: theme.muted }}>No emojis match</Text>
+            </View>
+          ) : (
+            <FlatList
+              data={gridEmojis}
+              keyExtractor={(item, index) => `${item.e}-${index}`}
+              numColumns={9}
+              style={{ maxHeight: 158 }}
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="always"
+              nestedScrollEnabled
+              removeClippedSubviews={Platform.OS === "android"}
+              initialNumToRender={5}
+              maxToRenderPerBatch={6}
+              windowSize={5}
+              getItemLayout={(_, index) => ({ length: 38, offset: 38 * index, index })}
+              renderItem={({ item }) => (
+                <Pressable
+                  onPress={() => {
+                    onInsertSticker(item.e);
+                    setStickerOpen(false);
+                    setEmojiSearchOpen(false);
+                    setEmojiQuery("");
+                    onActiveMenuChange(null);
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Insert ${item.e} emoji`}
+                  style={{
+                    width: "11.111%",
+                    height: 38,
+                    alignItems: "center",
+                    justifyContent: "center",
+                    borderRadius: 8,
+                  }}
+                  className="active:opacity-60"
+                >
+                  <Text style={{ fontSize: 22 }}>{item.e}</Text>
+                </Pressable>
+              )}
+            />
+          )}
+        </View>
+      ) : null}
+
       {/* Main swipable bar OR left-angle drill-down submenu */}
       <Animated.View style={[{ minHeight: 52, justifyContent: "center" }, rowAnimStyle]}>
         {activeMenu ? (

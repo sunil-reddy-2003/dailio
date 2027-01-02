@@ -9,16 +9,15 @@ import Animated, {
   withSpring,
   withTiming,
 } from "react-native-reanimated";
+import Svg, { Path, Rect } from "react-native-svg";
 import {
-  BookLock,
-  BookOpen,
-  CalendarDays,
-  CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Eye,
   Lock,
   LockOpen,
   Pencil,
+  PenLine,
   Plus,
   X,
 } from "lucide-react-native";
@@ -46,6 +45,62 @@ import { formatDiaryHeaderDate, formatSavedTime, toDiaryDateKey } from "../utils
 const WEEKDAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
 const MONTH_LABELS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] as const;
 const CALENDAR_BODY_HEIGHT = 298;
+
+/** Crisp calendar-with-padlock icon for past days, matching the Diary card reference. */
+function CalendarLockIcon({ size = 40, color }: { size?: number; color: string }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      {/* Top binding pegs */}
+      <Rect x={6.5} y={2} width={2.2} height={4} rx={1.1} fill={color} />
+      <Rect x={15.3} y={2} width={2.2} height={4} rx={1.1} fill={color} />
+      {/* Filled header bar */}
+      <Path d="M3 7.5a2.5 2.5 0 0 1 2.5-2.5h13A2.5 2.5 0 0 1 21 7.5V9.8H3V7.5Z" fill={color} />
+      {/* Lower outline leaving space at bottom-right for lock */}
+      <Path
+        d="M3.8 9.8v8.4A1.8 1.8 0 0 0 5.6 20H12M20.2 9.8v2.4"
+        stroke={color}
+        strokeWidth={1.8}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      {/* Padlock shackle */}
+      <Path
+        d="M15.4 16v-1.2a2.1 2.1 0 0 1 4.2 0V16"
+        stroke={color}
+        strokeWidth={1.6}
+        strokeLinecap="round"
+      />
+      {/* Padlock body */}
+      <Rect x={14.3} y={15.6} width={6.4} height={5.2} rx={1.4} fill={color} />
+    </Svg>
+  );
+}
+
+/** Crisp calendar-with-pencil icon for present and future days, matching the Diary card reference. */
+function CalendarEditIcon({ size = 40, color }: { size?: number; color: string }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      {/* Top binding pegs */}
+      <Rect x={6.5} y={2} width={2.2} height={4} rx={1.1} fill={color} />
+      <Rect x={15.3} y={2} width={2.2} height={4} rx={1.1} fill={color} />
+      {/* Filled header bar */}
+      <Path d="M3 7.5a2.5 2.5 0 0 1 2.5-2.5h13A2.5 2.5 0 0 1 21 7.5V9.8H3V7.5Z" fill={color} />
+      {/* Lower outline leaving space at bottom-right for pencil */}
+      <Path
+        d="M3.8 9.8v8.4A1.8 1.8 0 0 0 5.6 20H11.5M20.2 9.8v1.6"
+        stroke={color}
+        strokeWidth={1.8}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      {/* Tilted pencil */}
+      <Path
+        d="M13.8 20.6l.6-2.8 4.4-4.4a1.25 1.25 0 0 1 1.77 0l.43.43a1.25 1.25 0 0 1 0 1.77l-4.4 4.4-2.8.6Z"
+        fill={color}
+      />
+    </Svg>
+  );
+}
 
 function shiftDate(date: Date, days: number): Date {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate() + days);
@@ -128,22 +183,9 @@ export default function DiaryScreen({
   }, [activeViewer, entryVersion]);
   const headerSubtitle = selectedDate.toLocaleDateString("en-IN", { month: "long", year: "numeric" });
 
-  const formatMetaParts = useCallback((meta: DiaryEntryMeta): string => {
-    const parts: string[] = [];
-    const timeLabel = formatSavedTime(meta.updatedAt);
-    if (timeLabel) parts.push(timeLabel);
-    if (meta.photoCount > 0) {
-      parts.push(`${meta.photoCount} ${meta.photoCount === 1 ? "photo" : "photos"}`);
-    }
-    if (meta.stickerCount > 0) {
-      parts.push(`${meta.stickerCount} ${meta.stickerCount === 1 ? "sticker" : "stickers"}`);
-    }
-    return parts.join(" · ");
-  }, []);
-
   const metaSummary = useMemo(
-    () => (selectedMeta ? formatMetaParts(selectedMeta) : ""),
-    [formatMetaParts, selectedMeta],
+    () => (selectedMeta ? formatSavedTime(selectedMeta.updatedAt) : ""),
+    [selectedMeta],
   );
 
   useEffect(() => {
@@ -207,8 +249,20 @@ export default function DiaryScreen({
 
   const openSelectedReader = useCallback(() => {
     if (!selectedHasEntry) return;
-    requestOpenViewer({ dateKey: selectedKey, readOnly: isToday ? false : true });
-  }, [isToday, requestOpenViewer, selectedHasEntry, selectedKey]);
+    requestOpenViewer({ dateKey: selectedKey, readOnly: true });
+  }, [requestOpenViewer, selectedHasEntry, selectedKey]);
+
+  const penTilt = useSharedValue(0);
+  const penAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [{ rotate: `${penTilt.value}deg` }],
+  }));
+
+  const handleEditActionPress = useCallback(() => {
+    penTilt.value = withTiming(-14, { duration: 90, easing: Easing.out(Easing.quad) }, () => {
+      penTilt.value = withSpring(0, { damping: 10, stiffness: 260 });
+    });
+    openTodayEditor();
+  }, [openTodayEditor, penTilt]);
 
   const closeEditor = useCallback(() => {
     setActiveViewer(null);
@@ -572,178 +626,212 @@ export default function DiaryScreen({
       <GestureDetector gesture={daySwipeGesture}>
         <ScrollView
           className="flex-1"
-          contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 4, paddingBottom: 120 }}
+          contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 6, paddingBottom: 120 }}
           showsVerticalScrollIndicator={false}
         >
           <Animated.View style={dayCardStyle}>
             <View
-              className="rounded-[22px] p-4"
-              style={{ backgroundColor: theme.cardBg }}
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                borderRadius: 24,
+                paddingHorizontal: 14,
+                paddingVertical: 16,
+                backgroundColor: hexToRgba(theme.surface, 0.72),
+              }}
             >
-              <View className="flex-row items-center justify-between gap-3">
-                <View className="min-w-0 flex-1 flex-row items-center gap-3">
-                  <View
-                    className="h-11 w-11 shrink-0 items-center justify-center rounded-[14px]"
-                    style={{ backgroundColor: hexToRgba(theme.mid, 0.72) }}
-                  >
-                    {selectedHasEntry ? (
-                      isLockedWithCode ? (
-                        <Lock size={20} color={theme.charcoal} strokeWidth={2.1} />
-                      ) : (
-                        <CheckCircle2 size={21} color="#2E9E5B" strokeWidth={2.1} />
-                      )
-                    ) : isFuture ? (
-                      <CalendarDays size={20} color={theme.charcoal} strokeWidth={2} />
-                    ) : (
-                      <BookLock size={20} color={theme.charcoal} strokeWidth={2} />
-                    )}
-                  </View>
-                  <View className="min-w-0 flex-1">
-                    <Text numberOfLines={1} className="text-[18px] font-bold leading-tight" style={{ color: theme.ink }}>
-                      {selectedHeaderDate.weekday}
-                    </Text>
-                    <Text numberOfLines={1} className="mt-0.5 text-[12px] font-medium" style={{ color: theme.muted }}>
-                      {selectedHeaderDate.dateLine}
-                    </Text>
-                  </View>
-                </View>
+              {/* Left rounded-square calendar icon tile */}
+              <View
+                style={{
+                  width: 46,
+                  height: 46,
+                  borderRadius: 15,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  flexShrink: 0,
+                  backgroundColor: hexToRgba(theme.mid, 0.52),
+                }}
+              >
+                {isToday || isFuture ? (
+                  <CalendarEditIcon size={24} color={theme.charcoal} />
+                ) : (
+                  <CalendarLockIcon size={24} color={theme.charcoal} />
+                )}
+              </View>
 
-                <View className="flex-row items-center gap-1.5">
+              {/* Subtle vertical divider */}
+              <View
+                style={{
+                  width: 1,
+                  height: 48,
+                  marginHorizontal: 11,
+                  flexShrink: 0,
+                  backgroundColor: hexToRgba(theme.slate, 0.35),
+                }}
+              />
+
+              {/* Middle day / date / status column */}
+              <View style={{ flex: 1, minWidth: 0, paddingRight: 6 }}>
+                <Text
+                  numberOfLines={1}
+                  style={{
+                    fontSize: 19,
+                    lineHeight: 23,
+                    fontWeight: "700",
+                    letterSpacing: -0.25,
+                    color: theme.ink,
+                    includeFontPadding: false,
+                  }}
+                >
+                  {selectedHeaderDate.weekday}
+                </Text>
+                <Text
+                  numberOfLines={1}
+                  style={{
+                    marginTop: 2,
+                    fontSize: 12.5,
+                    lineHeight: 16,
+                    fontWeight: "500",
+                    color: hexToRgba(theme.muted, 0.85),
+                    includeFontPadding: false,
+                  }}
+                >
+                  {selectedHeaderDate.dateLine}
+                </Text>
+
+                <View
+                  style={{
+                    marginTop: 8,
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 6,
+                  }}
+                >
                   <View
                     style={{
                       width: 7,
                       height: 7,
                       borderRadius: 3.5,
+                      flexShrink: 0,
                       backgroundColor: selectedHasEntry
                         ? "#2E9E5B"
                         : isFuture
-                          ? hexToRgba(theme.muted, 0.35)
+                          ? hexToRgba(theme.muted, 0.38)
                           : "#D94B43",
                     }}
                   />
-                  <Text className="text-[11.5px] font-bold" style={{ color: theme.muted }}>
+                  <Text
+                    numberOfLines={1}
+                    style={{
+                      flex: 1,
+                      fontSize: 11.5,
+                      lineHeight: 15,
+                      fontWeight: "500",
+                      color: hexToRgba(theme.muted, 0.82),
+                      includeFontPadding: false,
+                    }}
+                  >
                     {selectedHasEntry
                       ? isLockedWithCode
-                        ? "Locked"
-                        : "Saved"
-                      : isFuture
-                        ? "Upcoming"
-                        : "Empty"}
+                        ? "Locked · Saved"
+                        : metaSummary
+                          ? `Saved · ${metaSummary}`
+                          : "Saved"
+                      : isToday
+                        ? "No entry yet"
+                        : isFuture
+                          ? "Upcoming day"
+                          : "No entry for this day"}
                   </Text>
                 </View>
               </View>
 
-              <Text className="mt-3 text-[13px] leading-5" style={{ color: theme.muted }}>
-                {selectedHasEntry
-                  ? [
-                      metaSummary ? `Saved at ${metaSummary}` : "Entry saved",
-                      isToday ? "hidden for privacy" : "read-only",
-                    ].join(" · ")
-                  : isToday
-                    ? "Tap + to write today's private page."
-                    : isFuture
-                      ? "Available to write when this day arrives."
-                      : "No entry recorded for this day."}
-              </Text>
+              {/* Right circular icon actions with labels underneath */}
+              {selectedHasEntry || isToday ? (
+                <View style={{ flexShrink: 0, flexDirection: "row", alignItems: "center", gap: 4 }}>
+                  {selectedHasEntry ? (
+                    <Pressable
+                      onPress={openSelectedReader}
+                      hitSlop={6}
+                      accessibilityRole="button"
+                      accessibilityLabel={isLockedWithCode ? "Unlock diary entry" : "View diary entry"}
+                      style={{ width: 46, flexShrink: 0, alignItems: "center" }}
+                      className="active:opacity-65"
+                    >
+                      <View
+                        style={{
+                          width: 34,
+                          height: 34,
+                          borderRadius: 17,
+                          alignItems: "center",
+                          justifyContent: "center",
+                          backgroundColor: hexToRgba(theme.mid, 0.52),
+                        }}
+                      >
+                        {isLockedWithCode ? (
+                          <Lock size={17} color={theme.charcoal} strokeWidth={1.9} />
+                        ) : (
+                          <Eye size={17} color={theme.charcoal} strokeWidth={1.9} />
+                        )}
+                      </View>
+                      <Text
+                        style={{
+                          width: "100%",
+                          marginTop: 4,
+                          fontSize: 10.5,
+                          lineHeight: 14,
+                          fontWeight: "500",
+                          color: hexToRgba(theme.muted, 0.88),
+                          textAlign: "center",
+                        }}
+                      >
+                        {isLockedWithCode ? "Unlock" : "View"}
+                      </Text>
+                    </Pressable>
+                  ) : null}
 
-              {selectedHasEntry ? (
-                <Pressable
-                  onPress={openSelectedReader}
-                  accessibilityRole="button"
-                  accessibilityLabel={isToday ? "Open today's page" : "Read entry"}
-                  className="mt-3.5 flex-row items-center justify-center gap-2 rounded-2xl py-3 active:opacity-85"
-                  style={{ backgroundColor: theme.charcoal }}
-                >
-                  {isLockedWithCode ? (
-                    <Lock size={15} color={theme.surface} strokeWidth={2.2} />
-                  ) : (
-                    <BookOpen size={15} color={theme.surface} strokeWidth={2.2} />
-                  )}
-                  <Text className="text-[13px] font-bold" style={{ color: theme.surface }}>
-                    {isLockedWithCode
-                      ? "Unlock to open"
-                      : isToday
-                        ? "Open today's page"
-                        : "Read entry"}
-                  </Text>
-                </Pressable>
+                  {isToday ? (
+                    <Pressable
+                      onPress={handleEditActionPress}
+                      hitSlop={6}
+                      accessibilityRole="button"
+                      accessibilityLabel={selectedHasEntry ? "Edit today's diary entry" : "Write today's diary entry"}
+                      style={{ width: 46, flexShrink: 0, alignItems: "center" }}
+                      className="active:opacity-65"
+                    >
+                      <View
+                        style={{
+                          width: 34,
+                          height: 34,
+                          borderRadius: 17,
+                          alignItems: "center",
+                          justifyContent: "center",
+                          backgroundColor: hexToRgba(theme.mid, 0.52),
+                        }}
+                      >
+                        <Animated.View style={penAnimatedStyle}>
+                          <PenLine size={17} color={theme.charcoal} strokeWidth={1.9} />
+                        </Animated.View>
+                      </View>
+                      <Text
+                        style={{
+                          width: "100%",
+                          marginTop: 4,
+                          fontSize: 10.5,
+                          lineHeight: 14,
+                          fontWeight: "500",
+                          color: hexToRgba(theme.muted, 0.88),
+                          textAlign: "center",
+                        }}
+                      >
+                        {selectedHasEntry ? "Edit" : "Write"}
+                      </Text>
+                    </Pressable>
+                  ) : null}
+                </View>
               ) : null}
             </View>
           </Animated.View>
-
-          {entryMetas.length > 0 ? (
-            <View
-              className="mt-3 rounded-[22px] px-4 pb-2 pt-4"
-              style={{ backgroundColor: theme.cardBg }}
-            >
-              <View className="flex-row items-center justify-between pb-2">
-                <Text className="text-[17px] font-extrabold" style={{ color: theme.ink }}>
-                  Saved entries
-                </Text>
-                <Text className="text-[11.5px] font-semibold" style={{ color: theme.muted }}>
-                  {entryMetas.length}
-                </Text>
-              </View>
-              {entryMetas.map((meta, index) => {
-                const formatted = formatDiaryHeaderDate(meta.date);
-                const isItemToday = meta.date === todayKey;
-                const isItemSelected = meta.date === selectedKey;
-                const rowMeta = formatMetaParts(meta);
-                return (
-                  <Pressable
-                    key={meta.date}
-                    onPress={() => {
-                      const [y, m, d] = meta.date.split("-").map(Number);
-                      setSelectedDate(new Date(y, m - 1, d));
-                      requestOpenViewer({ dateKey: meta.date, readOnly: !isItemToday });
-                    }}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Open entry for ${formatted.weekday} ${formatted.dateLine}`}
-                    className="flex-row items-center justify-between py-3 active:opacity-65"
-                    style={
-                      index < entryMetas.length - 1
-                        ? { borderBottomWidth: 1, borderBottomColor: theme.divider }
-                        : undefined
-                    }
-                  >
-                    <View className="min-w-0 flex-1 flex-row items-center gap-3 pr-2">
-                      <View
-                        style={{
-                          width: 7,
-                          height: 7,
-                          borderRadius: 3.5,
-                          backgroundColor: isItemSelected ? theme.charcoal : "#2E9E5B",
-                        }}
-                      />
-                      <View className="min-w-0 flex-1">
-                        <Text
-                          numberOfLines={1}
-                          className="text-[14.5px] font-bold"
-                          style={{ color: theme.ink }}
-                        >
-                          {isItemToday ? "Today" : formatted.weekday} · {formatted.dateLine}
-                        </Text>
-                        {rowMeta ? (
-                          <Text
-                            numberOfLines={1}
-                            className="mt-0.5 text-[11.5px] font-medium"
-                            style={{ color: theme.muted }}
-                          >
-                            {rowMeta}
-                          </Text>
-                        ) : null}
-                      </View>
-                    </View>
-                    {isLockedWithCode ? (
-                      <Lock size={15} color={theme.muted} strokeWidth={2.1} />
-                    ) : (
-                      <ChevronRight size={18} color={theme.muted} strokeWidth={2.2} />
-                    )}
-                  </Pressable>
-                );
-              })}
-            </View>
-          ) : null}
         </ScrollView>
       </GestureDetector>
 

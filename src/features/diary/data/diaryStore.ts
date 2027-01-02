@@ -21,7 +21,7 @@ function getSampleImageUri(): string {
 const entriesByOwner = new Map<string, Map<string, DiaryEntry>>();
 const seededOwners = new Set<string>();
 // Optional in-memory session privacy passcode per owner (salted digest, NOT disk encryption).
-const passcodeByOwner = new Map<string, { salt: string; digest: string }>();
+const passcodeByOwner = new Map<string, { salt: string; digest: string; length: 4 | 6 }>();
 let activeOwnerId = "guest";
 
 function relativeDateKey(offsetDays: number): { dateKey: string; isoAt: (h: number, m: number) => string } {
@@ -352,6 +352,10 @@ export function hasDiaryPasscode(ownerId = activeOwnerId): boolean {
   return passcodeByOwner.has(ownerId || "guest");
 }
 
+export function getDiaryPasscodeLength(ownerId = activeOwnerId): 4 | 6 {
+  return passcodeByOwner.get(ownerId || "guest")?.length ?? 4;
+}
+
 export function setDiaryPasscode(passcode: string, ownerId = activeOwnerId): void {
   const key = ownerId || "guest";
   const trimmed = passcode.trim();
@@ -359,8 +363,9 @@ export function setDiaryPasscode(passcode: string, ownerId = activeOwnerId): voi
     passcodeByOwner.delete(key);
     return;
   }
+  const length: 4 | 6 = trimmed.length === 6 ? 6 : 4;
   const salt = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-  passcodeByOwner.set(key, { salt, digest: digestPasscode(trimmed, salt) });
+  passcodeByOwner.set(key, { salt, digest: digestPasscode(trimmed, salt), length });
 }
 
 export function verifyDiaryPasscode(passcode: string, ownerId = activeOwnerId): boolean {

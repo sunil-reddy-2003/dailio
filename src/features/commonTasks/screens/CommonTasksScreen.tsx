@@ -1,7 +1,7 @@
 import React, { memo, useCallback, useMemo, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, Text, View } from "react-native";
 import DraggableFlatList, { RenderItemParams } from "react-native-draggable-flatlist";
-import { CheckCircle2, ClipboardList, PenLine } from "lucide-react-native";
+import { CheckCircle2, ClipboardList, Plus } from "lucide-react-native";
 import CompletedHeaderBar from "../../../components/CompletedHeaderBar";
 import ScreenHeader from "../../../components/ScreenHeader";
 import { useTheme } from "../../../theme/useTheme";
@@ -195,7 +195,7 @@ function CommonTasksScreen({ tasks, loading, error, refresh, toggleTask, deleteT
               elevation: 6,
             }}
           >
-            <PenLine size={22} color={theme.surface} strokeWidth={2.2} />
+            <Plus size={24} color={theme.surface} strokeWidth={2.5} />
           </Pressable>
         ) : null}
       </View>

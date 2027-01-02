@@ -6,6 +6,7 @@ import Animated, {
   runOnJS,
   useAnimatedStyle,
   useSharedValue,
+  withSequence,
   withSpring,
   withTiming,
 } from "react-native-reanimated";
@@ -13,6 +14,7 @@ import Svg, { Path, Rect } from "react-native-svg";
 import type { ComponentRef } from "react";
 import LottieView from "lottie-react-native";
 import {
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Lock,
@@ -27,11 +29,13 @@ import { hexToRgba } from "../../../theme/themes";
 import { useTheme } from "../../../theme/useTheme";
 import { useAuth } from "../../user/context/AuthContext";
 import DiaryEditorOverlay from "../components/DiaryEditorOverlay";
+import DiaryPinSetupOverlay from "../components/DiaryPinSetupOverlay";
 import {
   clearDiaryPasscode,
   deleteDiaryEntry,
   DiaryEntryMeta,
   getDiaryEntry,
+  getDiaryPasscodeLength,
   hasDiaryPasscode,
   listDiaryEntryMetas,
   saveDiaryEntry,
@@ -115,7 +119,7 @@ function getWeekDates(anchor: Date): Date[] {
 
 type ActiveViewer = { dateKey: string; readOnly: boolean };
 type PendingOpen = ActiveViewer | null;
-type LockModalMode = "setup" | "unlock" | "manage" | "remove" | null;
+type LockModalMode = "unlock" | "remove" | null;
 
 interface DiaryScreenProps {
   onEditorOpenChange?: (open: boolean) => void;
@@ -138,22 +142,61 @@ export default function DiaryScreen({
     () => new Date(new Date().getFullYear(), new Date().getMonth(), 1),
   );
   const [activeViewer, setActiveViewer] = useState<ActiveViewer | null>(null);
+  const [pinSetupOpen, setPinSetupOpen] = useState(false);
   const [entryVersion, setEntryVersion] = useState(0);
 
   const [passcodeConfigured, setPasscodeConfigured] = useState(() => hasDiaryPasscode());
-  const [locked, setLocked] = useState(() => hasDiaryPasscode());
+  const [passcodeLength, setPasscodeLength] = useState<4 | 6>(() => getDiaryPasscodeLength());
   const [lockModal, setLockModal] = useState<LockModalMode>(null);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [passcodeDraft, setPasscodeDraft] = useState("");
-  const [passcodeConfirm, setPasscodeConfirm] = useState("");
   const [showPasscode, setShowPasscode] = useState(false);
-  const [showPasscodeConfirm, setShowPasscodeConfirm] = useState(false);
   const [viewBlinkKey, setViewBlinkKey] = useState(0);
   const [lockError, setLockError] = useState<string | null>(null);
+  const [pinToast, setPinToast] = useState<string | null>(null);
+  const pinToastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingOpenRef = useRef<PendingOpen>(null);
+  const pinVerifyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const unlockShakeX = useSharedValue(0);
+
+  const showPinToast = useCallback((message: string) => {
+    if (pinToastTimerRef.current) clearTimeout(pinToastTimerRef.current);
+    setPinToast(message);
+    pinToastTimerRef.current = setTimeout(() => {
+      setPinToast(null);
+      pinToastTimerRef.current = null;
+    }, 2600);
+  }, []);
+
+  const unlockShakeStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: unlockShakeX.value }],
+  }));
+
+  const triggerUnlockShake = useCallback(() => {
+    unlockShakeX.set(
+      withSequence(
+        withTiming(-9, { duration: 50 }),
+        withTiming(9, { duration: 50 }),
+        withTiming(-6, { duration: 50 }),
+        withTiming(6, { duration: 50 }),
+        withTiming(0, { duration: 50 }),
+      ),
+    );
+  }, [unlockShakeX]);
+
+  useEffect(() => {
+    return () => {
+      if (pinVerifyTimerRef.current) clearTimeout(pinVerifyTimerRef.current);
+      if (pinToastTimerRef.current) clearTimeout(pinToastTimerRef.current);
+    };
+  }, []);
 
   const calendarAnimRef = useRef<ComponentRef<typeof LottieView> | null>(null);
   const viewOpenTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pinSetupCloseRef = useRef<(() => boolean) | null>(null);
+  const registerPinSetupCloseHandler = useCallback((handler: (() => boolean) | null) => {
+    pinSetupCloseRef.current = handler;
+  }, []);
   const editorCloseRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
@@ -168,8 +211,9 @@ export default function DiaryScreen({
   useEffect(() => {
     const hasCode = hasDiaryPasscode();
     setPasscodeConfigured(hasCode);
-    setLocked(hasCode);
+    setPasscodeLength(getDiaryPasscodeLength());
     setActiveViewer(null);
+    setPinSetupOpen(false);
     setLockModal(null);
     setEntryVersion((v) => v + 1);
   }, [accountVersion]);
@@ -203,15 +247,17 @@ export default function DiaryScreen({
   );
 
   useEffect(() => {
-    onEditorOpenChange?.(editorOpen);
-  }, [editorOpen, onEditorOpenChange]);
+    onEditorOpenChange?.(editorOpen || pinSetupOpen);
+  }, [editorOpen, onEditorOpenChange, pinSetupOpen]);
 
   const closeLockModal = useCallback(() => {
+    if (pinVerifyTimerRef.current) {
+      clearTimeout(pinVerifyTimerRef.current);
+      pinVerifyTimerRef.current = null;
+    }
     setLockModal(null);
     setPasscodeDraft("");
-    setPasscodeConfirm("");
     setShowPasscode(false);
-    setShowPasscodeConfirm(false);
     setLockError(null);
     pendingOpenRef.current = null;
   }, []);
@@ -232,6 +278,11 @@ export default function DiaryScreen({
         setCalendarView("days");
         return true;
       }
+      if (pinSetupOpen) {
+        if (pinSetupCloseRef.current?.()) return true;
+        setPinSetupOpen(false);
+        return true;
+      }
       if (editorOpen) {
         if (editorCloseRef.current) editorCloseRef.current();
         else setActiveViewer(null);
@@ -240,7 +291,7 @@ export default function DiaryScreen({
       return false;
     });
     return () => onRegisterBackHandler(null);
-  }, [calendarVisible, closeLockModal, editorOpen, lockModal, moreMenuOpen, onRegisterBackHandler]);
+  }, [calendarVisible, closeLockModal, editorOpen, lockModal, moreMenuOpen, onRegisterBackHandler, pinSetupOpen]);
 
   const goToToday = useCallback(() => {
     const today = new Date();
@@ -248,18 +299,20 @@ export default function DiaryScreen({
     setCalendarMonth(new Date(today.getFullYear(), today.getMonth(), 1));
   }, []);
 
+  // Require PIN when viewing or editing an existing entry; writing a brand-new entry opens directly.
   const requestOpenViewer = useCallback(
     (target: ActiveViewer) => {
-      if (passcodeConfigured && locked) {
+      if (passcodeConfigured && entryDates.has(target.dateKey)) {
         pendingOpenRef.current = target;
         setPasscodeDraft("");
+        setShowPasscode(false);
         setLockError(null);
         setLockModal("unlock");
         return;
       }
       setActiveViewer(target);
     },
-    [locked, passcodeConfigured],
+    [entryDates, passcodeConfigured],
   );
 
   const openTodayEditor = useCallback(() => {
@@ -269,7 +322,7 @@ export default function DiaryScreen({
 
   const openSelectedReader = useCallback(() => {
     if (!selectedHasEntry) return;
-    if (passcodeConfigured && locked) {
+    if (passcodeConfigured) {
       requestOpenViewer({ dateKey: selectedKey, readOnly: true });
       return;
     }
@@ -279,7 +332,7 @@ export default function DiaryScreen({
       viewOpenTimerRef.current = null;
       requestOpenViewer({ dateKey: selectedKey, readOnly: true });
     }, 260);
-  }, [locked, passcodeConfigured, requestOpenViewer, selectedHasEntry, selectedKey]);
+  }, [passcodeConfigured, requestOpenViewer, selectedHasEntry, selectedKey]);
 
   const cardPenTilt = useSharedValue(0);
   const cardPenAnimatedStyle = useAnimatedStyle(() => ({
@@ -341,51 +394,62 @@ export default function DiaryScreen({
 
   const handleLockButtonPress = useCallback(() => {
     setPasscodeDraft("");
-    setPasscodeConfirm("");
+    setShowPasscode(false);
     setLockError(null);
     pendingOpenRef.current = null;
-    if (!passcodeConfigured) setLockModal("setup");
-    else if (locked) setLockModal("unlock");
-    else setLockModal("manage");
-  }, [locked, passcodeConfigured]);
+    if (!passcodeConfigured) setPinSetupOpen(true);
+    else setLockModal("remove");
+  }, [passcodeConfigured]);
 
-  const handleSetupPasscode = () => {
-    const code = passcodeDraft.trim();
-    if (code.length < 4) {
-      setLockError("Use at least 4 characters.");
-      return;
-    }
-    if (code !== passcodeConfirm.trim()) {
-      setLockError("Passcodes do not match.");
-      return;
-    }
-    setDiaryPasscode(code);
-    setPasscodeConfigured(true);
-    setLocked(true);
-    closeLockModal();
-  };
+  const handleCompletePinSetup = useCallback(
+    (pin: string) => {
+      setDiaryPasscode(pin);
+      setPasscodeConfigured(true);
+      setPasscodeLength(pin.length === 6 ? 6 : 4);
+      setPinSetupOpen(false);
+      showPinToast(`${pin.length === 6 ? 6 : 4}-digit diary PIN set`);
+    },
+    [showPinToast],
+  );
 
-  const handleUnlock = () => {
-    if (!verifyDiaryPasscode(passcodeDraft)) {
-      setLockError("Incorrect passcode.");
-      return;
-    }
-    setLocked(false);
-    const pending = pendingOpenRef.current;
-    closeLockModal();
-    if (pending) setActiveViewer(pending);
-  };
+  const handleVerifyPinInput = useCallback(
+    (raw: string) => {
+      const digits = raw.replace(/\D/g, "").slice(0, passcodeLength);
+      if (pinVerifyTimerRef.current) {
+        clearTimeout(pinVerifyTimerRef.current);
+        pinVerifyTimerRef.current = null;
+      }
+      setPasscodeDraft(digits);
+      setLockError(null);
+      if (digits.length !== passcodeLength) return;
 
-  const handleRemovePasscode = () => {
-    if (!verifyDiaryPasscode(passcodeDraft)) {
-      setLockError("Incorrect passcode.");
-      return;
-    }
-    clearDiaryPasscode();
-    setPasscodeConfigured(false);
-    setLocked(false);
-    closeLockModal();
-  };
+      pinVerifyTimerRef.current = setTimeout(() => {
+        pinVerifyTimerRef.current = null;
+        if (!verifyDiaryPasscode(digits)) {
+          triggerUnlockShake();
+          setLockError("Incorrect PIN. Try again.");
+          pinVerifyTimerRef.current = setTimeout(() => {
+            pinVerifyTimerRef.current = null;
+            setPasscodeDraft("");
+          }, 380);
+          return;
+        }
+        if (lockModal === "remove") {
+          clearDiaryPasscode();
+          setPasscodeConfigured(false);
+          setPasscodeLength(4);
+          closeLockModal();
+          showPinToast("Diary PIN removed");
+        } else {
+          // Open only the requested entry; closing re-locks automatically because passcodeConfigured stays true.
+          const pending = pendingOpenRef.current;
+          closeLockModal();
+          if (pending) setActiveViewer(pending);
+        }
+      }, 160);
+    },
+    [closeLockModal, lockModal, passcodeLength, showPinToast, triggerUnlockShake],
+  );
 
   const openCalendar = useCallback(() => {
     calendarAnimRef.current?.play(0, 8);
@@ -568,7 +632,7 @@ export default function DiaryScreen({
     return weeks;
   }, [calendarMonth]);
 
-  const isLockedWithCode = passcodeConfigured && locked;
+  const isLockedWithCode = passcodeConfigured;
 
   return (
     <View className="flex-1">
@@ -899,7 +963,7 @@ export default function DiaryScreen({
       </GestureDetector>
 
       {/* Floating action button — visible ONLY for today's date */}
-      {isToday && !editorOpen ? (
+      {isToday && !editorOpen && !pinSetupOpen ? (
         <Pressable
           onPress={handleFabEditPress}
           accessibilityRole="button"
@@ -919,6 +983,31 @@ export default function DiaryScreen({
             <PenLine size={22} color={theme.surface} strokeWidth={2.2} />
           </Animated.View>
         </Pressable>
+      ) : null}
+
+      {/* Floating PIN confirmation toast matching Home's toast style */}
+      {pinToast && !editorOpen && !pinSetupOpen ? (
+        <View
+          pointerEvents="none"
+          className="absolute flex-row items-center gap-2.5 rounded-2xl px-4 py-3.5"
+          style={{
+            left: 20,
+            right: isToday ? 88 : 20,
+            bottom: 108,
+            zIndex: 30,
+            backgroundColor: theme.charcoal,
+            shadowColor: "#121212",
+            shadowOpacity: 0.2,
+            shadowRadius: 10,
+            shadowOffset: { width: 0, height: 4 },
+            elevation: 6,
+          }}
+        >
+          <CheckCircle2 size={17} color={theme.mid} strokeWidth={2.4} />
+          <Text className="flex-1 text-[13px] font-semibold" style={{ color: theme.surface }}>
+            {pinToast}
+          </Text>
+        </View>
       ) : null}
 
       {/* Full-screen center-out expanding entry editor or read-only viewer */}
@@ -1172,6 +1261,15 @@ export default function DiaryScreen({
         </GestureHandlerRootView>
       </Modal>
 
+      {/* Full-screen 2-step 4/6-digit PIN setup flow */}
+      {pinSetupOpen ? (
+        <DiaryPinSetupOverlay
+          onComplete={handleCompletePinSetup}
+          onClose={() => setPinSetupOpen(false)}
+          onRegisterCloseHandler={registerPinSetupCloseHandler}
+        />
+      ) : null}
+
       {/* Anchored top-right overflow menu replacing the standalone header lock icon */}
       <Modal
         visible={moreMenuOpen}
@@ -1214,60 +1312,27 @@ export default function DiaryScreen({
                   Set diary lock
                 </Text>
               </Pressable>
-            ) : isLockedWithCode ? (
+            ) : (
               <Pressable
                 onPress={() => {
                   setMoreMenuOpen(false);
                   handleLockButtonPress();
                 }}
                 accessibilityRole="button"
-                accessibilityLabel="Unlock diary"
+                accessibilityLabel="Remove PIN"
                 className="flex-row items-center gap-2.5 rounded-xl px-3.5 py-2.5 active:opacity-65"
               >
-                <LockOpen size={16} color={theme.charcoal} strokeWidth={2.1} />
-                <Text className="text-[13.5px] font-semibold" style={{ color: theme.ink }}>
-                  Unlock diary
+                <LockOpen size={16} color="#8F3D34" strokeWidth={2.1} />
+                <Text className="text-[13.5px] font-semibold" style={{ color: "#8F3D34" }}>
+                  Remove PIN
                 </Text>
               </Pressable>
-            ) : (
-              <>
-                <Pressable
-                  onPress={() => {
-                    setMoreMenuOpen(false);
-                    setLocked(true);
-                  }}
-                  accessibilityRole="button"
-                  accessibilityLabel="Lock diary now"
-                  className="flex-row items-center gap-2.5 rounded-xl px-3.5 py-2.5 active:opacity-65"
-                >
-                  <Lock size={16} color={theme.charcoal} strokeWidth={2.1} />
-                  <Text className="text-[13.5px] font-semibold" style={{ color: theme.ink }}>
-                    Lock now
-                  </Text>
-                </Pressable>
-                <Pressable
-                  onPress={() => {
-                    setMoreMenuOpen(false);
-                    setPasscodeDraft("");
-                    setLockError(null);
-                    setLockModal("remove");
-                  }}
-                  accessibilityRole="button"
-                  accessibilityLabel="Remove passcode"
-                  className="flex-row items-center gap-2.5 rounded-xl px-3.5 py-2.5 active:opacity-65"
-                >
-                  <LockOpen size={16} color="#8F3D34" strokeWidth={2.1} />
-                  <Text className="text-[13.5px] font-semibold" style={{ color: "#8F3D34" }}>
-                    Remove passcode
-                  </Text>
-                </Pressable>
-              </>
             )}
           </View>
         </View>
       </Modal>
 
-      {/* Optional in-memory session privacy lock modal */}
+      {/* Per-open PIN verification modal (always re-locks on close) */}
       <Modal
         visible={lockModal !== null}
         transparent
@@ -1291,13 +1356,7 @@ export default function DiaryScreen({
           >
             <View className="flex-row items-center justify-between gap-3">
               <Text className="flex-1 text-[19px] font-extrabold" style={{ color: theme.ink }}>
-                {lockModal === "setup"
-                  ? "Set diary lock"
-                  : lockModal === "unlock"
-                    ? "Unlock diary"
-                    : lockModal === "remove"
-                      ? "Remove lock"
-                      : "Diary unlocked"}
+                {lockModal === "remove" ? "Remove PIN" : "Enter PIN"}
               </Text>
               <Pressable
                 onPress={closeLockModal}
@@ -1310,140 +1369,128 @@ export default function DiaryScreen({
               </Pressable>
             </View>
 
-            {lockModal === "manage" ? (
-              <View className="mt-4 gap-2.5">
-                <Text className="mb-1 text-[13px] leading-5" style={{ color: theme.muted }}>
-                  Your diary is unlocked for this session. Lock it now or remove the passcode.
-                </Text>
-                <Pressable
-                  onPress={() => {
-                    setLocked(true);
-                    closeLockModal();
-                  }}
-                  className="flex-row items-center justify-center gap-2 rounded-2xl py-3.5 active:opacity-85"
-                  style={{ backgroundColor: theme.charcoal }}
-                >
-                  <Lock size={16} color={theme.surface} strokeWidth={2.2} />
-                  <Text className="text-[13.5px] font-bold" style={{ color: theme.surface }}>
-                    Lock now
-                  </Text>
-                </Pressable>
-                <Pressable
-                  onPress={() => {
-                    setPasscodeDraft("");
-                    setLockError(null);
-                    setLockModal("remove");
-                  }}
-                  className="items-center rounded-2xl py-3 active:opacity-80"
-                  style={{ backgroundColor: "#F2D7D5" }}
-                >
-                  <Text className="text-[13px] font-bold" style={{ color: "#8F3D34" }}>
-                    Remove passcode
-                  </Text>
-                </Pressable>
-              </View>
-            ) : (
-              <View className="mt-3">
-                <Text className="text-[12.5px] leading-[18px]" style={{ color: theme.muted }}>
-                  {lockModal === "setup"
-                    ? "Session privacy lock for this app run (resets when the app restarts). Full encryption is planned separately."
-                    : lockModal === "remove"
-                      ? "Enter your current passcode to remove the diary lock."
-                      : "Enter your passcode to view or edit your diary page."}
+            <View className="mt-3 items-center">
+                <Text className="text-center text-[12.5px] leading-[18px]" style={{ color: theme.muted }}>
+                  {lockModal === "remove"
+                    ? `Enter your ${passcodeLength}-digit PIN to remove the diary lock.`
+                    : `Enter your ${passcodeLength}-digit PIN to open your diary.`}
                 </Text>
 
-                <View
-                  className="mt-4 flex-row items-center rounded-2xl border pl-4 pr-2"
-                  style={{ borderColor: theme.slate, backgroundColor: theme.surface }}
-                >
+                {/* Square PIN boxes overlaid directly by a full-coverage transparent numeric TextInput */}
+                <View className="relative mt-5">
+                  <Animated.View
+                    pointerEvents="none"
+                    style={[
+                      {
+                        flexDirection: "row",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        gap: passcodeLength === 4 ? 10 : 7,
+                      },
+                      unlockShakeStyle,
+                    ]}
+                  >
+                    {Array.from({ length: passcodeLength }, (_, idx) => {
+                      const char = passcodeDraft[idx];
+                      const isFilled = char !== undefined;
+                      const isActive = idx === passcodeDraft.length;
+                      return (
+                        <View
+                          key={idx}
+                          style={{
+                            width: passcodeLength === 4 ? 50 : 40,
+                            height: passcodeLength === 4 ? 56 : 48,
+                            borderRadius: 13,
+                            alignItems: "center",
+                            justifyContent: "center",
+                            backgroundColor: hexToRgba(theme.mid, isFilled ? 0.45 : 0.25),
+                            borderWidth: isActive || lockError ? 1.8 : 1,
+                            borderColor: lockError
+                              ? "#8F3D34"
+                              : isActive
+                                ? theme.charcoal
+                                : hexToRgba(theme.slate, 0.55),
+                          }}
+                        >
+                          {isFilled ? (
+                            showPasscode ? (
+                              <Text
+                                style={{
+                                  fontSize: 20,
+                                  fontWeight: "800",
+                                  color: theme.ink,
+                                  fontVariant: ["tabular-nums"],
+                                }}
+                              >
+                                {char}
+                              </Text>
+                            ) : (
+                              <View
+                                style={{
+                                  width: 10,
+                                  height: 10,
+                                  borderRadius: 5,
+                                  backgroundColor: theme.charcoal,
+                                }}
+                              />
+                            )
+                          ) : null}
+                        </View>
+                      );
+                    })}
+                  </Animated.View>
+
                   <TextInput
                     autoFocus
-                    secureTextEntry={!showPasscode}
+                    showSoftInputOnFocus
+                    keyboardType="number-pad"
+                    maxLength={passcodeLength}
                     value={passcodeDraft}
-                    onChangeText={(value) => {
-                      setPasscodeDraft(value);
-                      setLockError(null);
+                    onChangeText={handleVerifyPinInput}
+                    caretHidden
+                    contextMenuHidden
+                    selectTextOnFocus={false}
+                    selectionColor="transparent"
+                    underlineColorAndroid="transparent"
+                    autoComplete="off"
+                    textContentType="none"
+                    style={{
+                      position: "absolute",
+                      top: 0,
+                      right: 0,
+                      bottom: 0,
+                      left: 0,
+                      color: "transparent",
+                      backgroundColor: "transparent",
+                      fontSize: 1,
                     }}
-                    placeholder={lockModal === "setup" ? "Passcode (min 4 characters)" : "Enter passcode"}
-                    placeholderTextColor={theme.slate}
-                    maxLength={12}
-                    autoCapitalize="none"
-                    autoCorrect={false}
-                    className="flex-1 py-3 pr-2 text-[15px] font-semibold"
-                    style={{ color: theme.ink }}
-                    accessibilityLabel="Diary passcode"
+                    accessibilityLabel={lockModal === "remove" ? "PIN to remove lock" : "PIN to unlock diary"}
                   />
-                  <Pressable
-                    onPress={() => setShowPasscode((prev) => !prev)}
-                    accessibilityRole="button"
-                    accessibilityLabel={showPasscode ? "Hide passcode" : "Show passcode"}
-                    className="h-9 w-9 items-center justify-center rounded-xl active:opacity-70"
-                  >
-                    <VisibilityEyeIcon open={showPasscode} size={22} color={theme.muted} />
-                  </Pressable>
                 </View>
 
-                {lockModal === "setup" ? (
-                  <View
-                    className="mt-2.5 flex-row items-center rounded-2xl border pl-4 pr-2"
-                    style={{ borderColor: theme.slate, backgroundColor: theme.surface }}
-                  >
-                    <TextInput
-                      secureTextEntry={!showPasscodeConfirm}
-                      value={passcodeConfirm}
-                      onChangeText={(value) => {
-                        setPasscodeConfirm(value);
-                        setLockError(null);
-                      }}
-                      placeholder="Confirm passcode"
-                      placeholderTextColor={theme.slate}
-                      maxLength={12}
-                      autoCapitalize="none"
-                      autoCorrect={false}
-                      className="flex-1 py-3 pr-2 text-[15px] font-semibold"
-                      style={{ color: theme.ink }}
-                      accessibilityLabel="Confirm diary passcode"
-                    />
+                <View className="mt-4 h-9 items-center justify-center">
+                  {passcodeDraft.length > 0 ? (
                     <Pressable
-                      onPress={() => setShowPasscodeConfirm((prev) => !prev)}
+                      onPress={() => setShowPasscode((prev) => !prev)}
                       accessibilityRole="button"
-                      accessibilityLabel={showPasscodeConfirm ? "Hide confirm passcode" : "Show confirm passcode"}
-                      className="h-9 w-9 items-center justify-center rounded-xl active:opacity-70"
+                      accessibilityLabel={showPasscode ? "Hide PIN" : "Show PIN"}
+                      className="flex-row items-center gap-1.5 rounded-full px-3 py-1.5 active:opacity-65"
+                      style={{ backgroundColor: hexToRgba(theme.mid, 0.45) }}
                     >
-                      <VisibilityEyeIcon open={showPasscodeConfirm} size={22} color={theme.muted} />
+                      <VisibilityEyeIcon open={showPasscode} size={20} color={theme.charcoal} />
+                      <Text className="text-[12px] font-semibold" style={{ color: theme.charcoal }}>
+                        {showPasscode ? "Hide PIN" : "Show PIN"}
+                      </Text>
                     </Pressable>
-                  </View>
-                ) : null}
+                  ) : null}
+                </View>
 
                 {lockError ? (
-                  <Text className="mt-2 text-[12px] font-semibold" style={{ color: "#8F3D34" }}>
+                  <Text className="mt-3 text-center text-[12px] font-semibold" style={{ color: "#8F3D34" }}>
                     {lockError}
                   </Text>
                 ) : null}
-
-                <Pressable
-                  onPress={
-                    lockModal === "setup"
-                      ? handleSetupPasscode
-                      : lockModal === "remove"
-                        ? handleRemovePasscode
-                        : handleUnlock
-                  }
-                  className="mt-4 items-center rounded-2xl py-3.5 active:opacity-85"
-                  style={{
-                    backgroundColor: lockModal === "remove" ? "#8F3D34" : theme.charcoal,
-                  }}
-                >
-                  <Text className="text-[13.5px] font-bold" style={{ color: theme.surface }}>
-                    {lockModal === "setup"
-                      ? "Enable lock"
-                      : lockModal === "remove"
-                        ? "Remove passcode"
-                        : "Unlock"}
-                  </Text>
-                </Pressable>
               </View>
-            )}
           </View>
         </KeyboardAvoidingView>
       </Modal>

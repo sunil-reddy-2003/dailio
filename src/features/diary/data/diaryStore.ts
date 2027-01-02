@@ -477,12 +477,16 @@ export function getDiaryActivitySummary(ownerId = activeOwnerId) {
     (a, b) => b.date.localeCompare(a.date) || b.updatedAt.localeCompare(a.updatedAt),
   );
   const writtenToday = validEntries.some((entry) => entry.date === todayKey);
-  const recent = validEntries.slice(0, 5).map((entry) => ({
-    id: entry.date,
+  const entries = validEntries.map((entry) => ({
+    date: entry.date,
     title: formatEntryDate(entry.date),
+  }));
+  const recent = entries.slice(0, 5).map((entry) => ({
+    id: entry.date,
+    title: entry.title,
     meta: "Entry saved",
   }));
-  return { totalEntries: validEntries.length, writtenToday, recent };
+  return { totalEntries: validEntries.length, writtenToday, entries, recent };
 }
 
 export function hasGuestDiaryEntries(): boolean {

@@ -1,5 +1,5 @@
 import { hexToRgba } from "../../../theme/themes";
-import React, { useEffect } from "react";
+import React, { useEffect, useState } from "react";
 import { useTheme } from "../../../theme/useTheme";
 import { StyleSheet, Text, View } from "react-native";
 import Animated, {
@@ -72,10 +72,17 @@ export default function SharedActivityOverlay({
 }: SharedActivityOverlayProps) {
   const theme = useTheme();
   const progress = useSharedValue(0);
+  const [settled, setSettled] = useState(false);
 
   useEffect(() => {
     if (!closing) {
-      progress.value = withTiming(1, { duration: durationMs, easing: EASING_IN_OUT });
+      progress.value = withTiming(
+        1,
+        { duration: durationMs, easing: EASING_IN_OUT },
+        (finished) => {
+          if (finished) runOnJS(setSettled)(true);
+        },
+      );
     } else {
       progress.value = withTiming(
         0,
@@ -295,31 +302,38 @@ export default function SharedActivityOverlay({
         </Animated.View>
       </Animated.View>
 
-      <Animated.Text
-        pointerEvents="none"
-        style={[styles.floating, DETAIL_TITLE, titleStyle]}
-      >
-        {snapshot.title}
-      </Animated.Text>
+      {!settled || closing ? (
+        <View
+          pointerEvents="none"
+          style={[StyleSheet.absoluteFill, { pointerEvents: "none" }]}
+        >
+          <Animated.Text
+            pointerEvents="none"
+            style={[styles.floating, DETAIL_TITLE, { pointerEvents: "none" }, titleStyle]}
+          >
+            {snapshot.title}
+          </Animated.Text>
 
-      <Animated.Text
-        pointerEvents="none"
-        style={[styles.floating, CARD_NUMBER, smallNumStyle]}
-      >
-        {snapshot.value}
-      </Animated.Text>
+          <Animated.Text
+            pointerEvents="none"
+            style={[styles.floating, CARD_NUMBER, { pointerEvents: "none" }, smallNumStyle]}
+          >
+            {snapshot.value}
+          </Animated.Text>
 
-      <Animated.Text
-        pointerEvents="none"
-        style={[
-          styles.floating,
-          CARD_SUBTITLE,
-          { width: WIDE_SUBTITLE_WIDTH, textAlign: isWide ? "right" : "left" },
-          subStyle,
-        ]}
-      >
-        {snapshot.subtitle}
-      </Animated.Text>
+          <Animated.Text
+            pointerEvents="none"
+            style={[
+              styles.floating,
+              CARD_SUBTITLE,
+              { width: WIDE_SUBTITLE_WIDTH, textAlign: isWide ? "right" : "left", pointerEvents: "none" },
+              subStyle,
+            ]}
+          >
+            {snapshot.subtitle}
+          </Animated.Text>
+        </View>
+      ) : null}
     </Animated.View>
   );
 }

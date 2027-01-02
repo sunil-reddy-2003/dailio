@@ -20,11 +20,158 @@ export interface DeletedTaskSnapshot {
 // are discarded when the app process ends.
 const tasksByOwner = new Map<string, Task[]>();
 const seriesByOwner = new Map<string, RecurringTaskSeries[]>();
+const seededOwners = new Set<string>();
 let activeOwnerId = "guest";
 
 const REPEAT_ID_PREFIX = "repeat:";
 
+function shiftLocalDateKey(base: Date, days: number): string {
+  return formatLocalDateKey(new Date(base.getFullYear(), base.getMonth(), base.getDate() + days));
+}
+
+function ensureSeeded(ownerId: string): void {
+  const key = ownerId || "guest";
+  if (seededOwners.has(key)) return;
+  seededOwners.add(key);
+
+  const now = new Date();
+  const nowIso = now.toISOString();
+  const yesterdayIso = new Date(now.getTime() - 86_400_000).toISOString();
+  const todayKey = formatLocalDateKey(now);
+  const yesterdayKey = shiftLocalDateKey(now, -1);
+  const tomorrowKey = shiftLocalDateKey(now, 1);
+
+  const seedTasks: Task[] = [
+    {
+      id: "seed-dt-today-1",
+      date: todayKey,
+      title: "Review sprint notes",
+      completed: false,
+      completedAt: null,
+      position: 0,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    },
+    {
+      id: "seed-dt-today-2",
+      date: todayKey,
+      title: "Buy groceries for dinner",
+      completed: false,
+      completedAt: null,
+      position: 1,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    },
+    {
+      id: "seed-dt-today-3",
+      date: todayKey,
+      title: "Call dentist for checkup",
+      completed: false,
+      completedAt: null,
+      position: 2,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    },
+    {
+      id: "seed-dt-today-4",
+      date: todayKey,
+      title: "Morning 20-min walk",
+      completed: true,
+      completedAt: nowIso,
+      position: 3,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    },
+    {
+      id: "seed-dt-today-5",
+      date: todayKey,
+      title: "Water indoor plants",
+      completed: true,
+      completedAt: nowIso,
+      position: 4,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    },
+    {
+      id: "seed-dt-yest-1",
+      date: yesterdayKey,
+      title: "Sort receipt folder",
+      completed: false,
+      completedAt: null,
+      position: 0,
+      createdAt: yesterdayIso,
+      updatedAt: yesterdayIso,
+    },
+    {
+      id: "seed-dt-yest-2",
+      date: yesterdayKey,
+      title: "Submit weekly report",
+      completed: true,
+      completedAt: yesterdayIso,
+      position: 1,
+      createdAt: yesterdayIso,
+      updatedAt: yesterdayIso,
+    },
+    {
+      id: "seed-dt-yest-3",
+      date: yesterdayKey,
+      title: "30-min evening reading",
+      completed: true,
+      completedAt: yesterdayIso,
+      position: 2,
+      createdAt: yesterdayIso,
+      updatedAt: yesterdayIso,
+    },
+    {
+      id: "seed-dt-tmrw-1",
+      date: tomorrowKey,
+      title: "Prepare client slides",
+      completed: false,
+      completedAt: null,
+      position: 0,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    },
+    {
+      id: "seed-dt-tmrw-2",
+      date: tomorrowKey,
+      title: "Pick up dry cleaning",
+      completed: false,
+      completedAt: null,
+      position: 1,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    },
+  ];
+
+  const seedSeries: RecurringTaskSeries[] = [
+    {
+      id: "seed-series-hydrate",
+      title: "Hydrate 2L water",
+      position: 5,
+      repeatRule: {
+        frequency: "daily",
+        startDate: shiftLocalDateKey(now, -3),
+        endDate: shiftLocalDateKey(now, 14),
+        weekdays: [],
+      },
+      completionsByDate: {
+        [shiftLocalDateKey(now, -3)]: { completedAt: new Date(now.getTime() - 3 * 86_400_000).toISOString() },
+        [shiftLocalDateKey(now, -2)]: { completedAt: new Date(now.getTime() - 2 * 86_400_000).toISOString() },
+        [yesterdayKey]: { completedAt: yesterdayIso },
+      },
+      positionByDate: {},
+      createdAt: new Date(now.getTime() - 3 * 86_400_000).toISOString(),
+      updatedAt: yesterdayIso,
+    },
+  ];
+
+  tasksByOwner.set(key, seedTasks);
+  seriesByOwner.set(key, seedSeries);
+}
+
 function readBucket(ownerId = activeOwnerId): Task[] {
+  ensureSeeded(ownerId);
   return tasksByOwner.get(ownerId) ?? [];
 }
 
@@ -33,6 +180,7 @@ function writeBucket(next: Task[], ownerId = activeOwnerId): void {
 }
 
 function readSeriesBucket(ownerId = activeOwnerId): RecurringTaskSeries[] {
+  ensureSeeded(ownerId);
   return seriesByOwner.get(ownerId) ?? [];
 }
 
@@ -237,14 +385,12 @@ export function getDailyTasksRangeStats(
       if (done) entry.completed += 1;
       else entry.pending += 1;
       dayStats.set(key, entry);
-      if (recent.length < 25) {
-        recent.push({
-          id: makeOccurrenceId(series.id, key),
-          title: series.title,
-          meta: `${done ? "Completed" : "Pending"} · ${key}`,
-          sortKey: series.completionsByDate[key]?.completedAt ?? series.updatedAt,
-        });
-      }
+      recent.push({
+        id: makeOccurrenceId(series.id, key),
+        title: series.title,
+        meta: `${done ? "Completed" : "Pending"} · ${key}`,
+        sortKey: series.completionsByDate[key]?.completedAt ?? `${key}T00:00:00.000Z`,
+      });
     }
     cursor.setDate(cursor.getDate() + 1);
   }
@@ -306,14 +452,13 @@ export function getDailyTasksRangeStats(
       });
       c.setDate(c.getDate() + 1);
     }
-    points.push(...buckets);
-    monthWeeks = weekDays
-      .filter((w) => w.days.length > 0)
-      .map((w) => ({
-        label: w.label,
-        dateRange: `${w.firstDay}–${w.lastDay}`,
-        days: w.days,
-      }));
+    const nonEmptyWeeks = weekDays.filter((w) => w.days.length > 0);
+    points.push(...buckets.slice(0, nonEmptyWeeks.length));
+    monthWeeks = nonEmptyWeeks.map((w) => ({
+      label: w.label,
+      dateRange: `${w.firstDay}–${w.lastDay}`,
+      days: w.days,
+    }));
   } else if (mode === "year") {
     const mLabels = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
     const buckets: DailyRangePoint[] = mLabels.map((label) => ({

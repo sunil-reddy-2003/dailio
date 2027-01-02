@@ -3,9 +3,71 @@ import { StreakGoal } from "../types/goal";
 
 // Temporary in-memory store partitioned by ownerId. Streak goals are discarded when the app process ends.
 const streaksByOwner = new Map<string, StreakGoal[]>();
+const seededOwners = new Set<string>();
 let activeOwnerId = "guest";
 
+function ensureSeeded(ownerId: string): void {
+  const key = ownerId || "guest";
+  if (seededOwners.has(key)) return;
+  seededOwners.add(key);
+
+  const now = new Date();
+  const today = localDateKey(now);
+  const yesterday = shiftDateKey(today, -1);
+  const nowIso = now.toISOString();
+  const yesterdayIso = new Date(now.getTime() - 86_400_000).toISOString();
+
+  streaksByOwner.set(key, [
+    {
+      id: "seed-streak-1",
+      name: "Morning walk",
+      streak: 12,
+      lastCheckInDate: today,
+      checkedInToday: true,
+      createdAt: new Date(now.getTime() - 12 * 86_400_000).toISOString(),
+      updatedAt: nowIso,
+    },
+    {
+      id: "seed-streak-2",
+      name: "Read 20 pages",
+      streak: 7,
+      lastCheckInDate: today,
+      checkedInToday: true,
+      createdAt: new Date(now.getTime() - 7 * 86_400_000).toISOString(),
+      updatedAt: nowIso,
+    },
+    {
+      id: "seed-streak-3",
+      name: "Drink 2L water",
+      streak: 5,
+      lastCheckInDate: yesterday,
+      checkedInToday: false,
+      createdAt: new Date(now.getTime() - 5 * 86_400_000).toISOString(),
+      updatedAt: yesterdayIso,
+    },
+    {
+      id: "seed-streak-4",
+      name: "Journal entry",
+      streak: 3,
+      lastCheckInDate: yesterday,
+      checkedInToday: false,
+      createdAt: new Date(now.getTime() - 3 * 86_400_000).toISOString(),
+      updatedAt: yesterdayIso,
+    },
+    {
+      id: "seed-streak-5",
+      name: "Stretch 10 min",
+      streak: 0,
+      lastCheckInDate: null,
+      checkedInToday: false,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    },
+  ]);
+}
+
 function readBucket(ownerId = activeOwnerId): StreakGoal[] {
+  ensureSeeded(ownerId);
   return streaksByOwner.get(ownerId) ?? [];
 }
 

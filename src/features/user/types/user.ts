@@ -94,6 +94,7 @@ export interface DetailedActivityStats {
     completed: number;
     pending: number;
     total: number;
+    items: { id: string; title: string; completed: boolean; updatedAt: string }[];
     recent: ActivityRecentItem[];
   };
   goals: {
@@ -115,6 +116,7 @@ export interface DetailedActivityStats {
   diary: {
     totalEntries: number;
     writtenToday: boolean;
+    entries: { date: string; title: string }[];
     recent: ActivityRecentItem[];
   };
 }

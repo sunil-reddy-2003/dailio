@@ -2,9 +2,31 @@ import { CommonTask } from "../types/commonTask";
 
 // Temporary in-memory store partitioned by ownerId. Notes are discarded when the app process ends.
 const tasksByOwner = new Map<string, CommonTask[]>();
+const seededOwners = new Set<string>();
 let activeOwnerId = "guest";
 
+function ensureSeeded(ownerId: string): void {
+  const key = ownerId || "guest";
+  if (seededOwners.has(key)) return;
+  seededOwners.add(key);
+
+  const now = new Date();
+  const nowIso = now.toISOString();
+  const earlierIso = new Date(now.getTime() - 2 * 86_400_000).toISOString();
+
+  tasksByOwner.set(key, [
+    { id: "seed-ct-1", title: "Back up laptop photos", completed: false, completedAt: null, position: 0, createdAt: nowIso, updatedAt: nowIso },
+    { id: "seed-ct-2", title: "Clean desk drawer", completed: false, completedAt: null, position: 1, createdAt: nowIso, updatedAt: nowIso },
+    { id: "seed-ct-3", title: "Plan weekend hike", completed: false, completedAt: null, position: 2, createdAt: nowIso, updatedAt: nowIso },
+    { id: "seed-ct-4", title: "Renew library card", completed: false, completedAt: null, position: 3, createdAt: nowIso, updatedAt: nowIso },
+    { id: "seed-ct-5", title: "Replace water filter", completed: true, completedAt: earlierIso, position: 4, createdAt: earlierIso, updatedAt: earlierIso },
+    { id: "seed-ct-6", title: "Organize phone home screen", completed: true, completedAt: earlierIso, position: 5, createdAt: earlierIso, updatedAt: earlierIso },
+    { id: "seed-ct-7", title: "Pay electricity bill", completed: true, completedAt: nowIso, position: 6, createdAt: earlierIso, updatedAt: nowIso },
+  ]);
+}
+
 function readBucket(ownerId = activeOwnerId): CommonTask[] {
+  ensureSeeded(ownerId);
   return tasksByOwner.get(ownerId) ?? [];
 }
 
@@ -24,16 +46,28 @@ export function getCommonTasksActivitySummary(ownerId = activeOwnerId) {
   const items = readBucket(ownerId);
   const completed = items.filter((t) => t.completed).length;
   const pending = items.length - completed;
-  const recent = items
+  const sorted = items
     .slice()
-    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  const recent = sorted
     .slice(0, 5)
     .map((t) => ({
       id: t.id,
       title: t.title,
       meta: t.completed ? "Completed" : "Pending",
     }));
-  return { completed, pending, total: items.length, recent };
+  return {
+    completed,
+    pending,
+    total: items.length,
+    items: sorted.map((t) => ({
+      id: t.id,
+      title: t.title,
+      completed: t.completed,
+      updatedAt: t.updatedAt,
+    })),
+    recent,
+  };
 }
 
 export function hasGuestCommonTasks(): boolean {

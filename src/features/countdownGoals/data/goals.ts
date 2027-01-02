@@ -1,13 +1,156 @@
-import { daysBetween, localDateKey, remainingDays } from "../domain/dates";
+import { daysBetween, localDateKey, remainingDays, shiftDateKey } from "../domain/dates";
 import { CountdownGoal } from "../types/goal";
 
 // Temporary in-memory store partitioned by ownerId. Goals and pause history are discarded when the app process ends.
 interface PausePeriod { id: string; goalId: string; startedAt: string; endedAt: string | null; }
 const goalsByOwner = new Map<string, CountdownGoal[]>();
 const pausesByOwner = new Map<string, PausePeriod[]>();
+const seededOwners = new Set<string>();
 let activeOwnerId = "guest";
 
+function ensureSeeded(ownerId: string): void {
+  const key = ownerId || "guest";
+  if (seededOwners.has(key)) return;
+  seededOwners.add(key);
+
+  const now = new Date();
+  const today = localDateKey(now);
+  const nowIso = now.toISOString();
+  const oneDayAgoIso = new Date(now.getTime() - 86_400_000).toISOString();
+  const twoDaysAgoIso = new Date(now.getTime() - 2 * 86_400_000).toISOString();
+  const fiveDaysAgoIso = new Date(now.getTime() - 5 * 86_400_000).toISOString();
+  const tenDaysAgoIso = new Date(now.getTime() - 10 * 86_400_000).toISOString();
+  const fourteenDaysAgoIso = new Date(now.getTime() - 14 * 86_400_000).toISOString();
+  const thirtyFiveDaysAgoIso = new Date(now.getTime() - 35 * 86_400_000).toISOString();
+  const fiftyDaysAgoIso = new Date(now.getTime() - 50 * 86_400_000).toISOString();
+  const sixtyDaysAgoIso = new Date(now.getTime() - 60 * 86_400_000).toISOString();
+  const ninetyDaysAgoIso = new Date(now.getTime() - 90 * 86_400_000).toISOString();
+  const ninetyFiveDaysAgoIso = new Date(now.getTime() - 95 * 86_400_000).toISOString();
+  const oneEightyDaysAgoIso = new Date(now.getTime() - 180 * 86_400_000).toISOString();
+
+  goalsByOwner.set(key, [
+    {
+      id: "seed-goal-1",
+      name: "Launch side app",
+      startDate: shiftDateKey(today, -10),
+      endDate: shiftDateKey(today, 20),
+      status: "active",
+      pausedRemainingDays: null,
+      pausedSince: null,
+      remainingDays: 20,
+      createdAt: tenDaysAgoIso,
+      updatedAt: nowIso,
+    },
+    {
+      id: "seed-goal-2",
+      name: "Finish novel",
+      startDate: shiftDateKey(today, -5),
+      endDate: shiftDateKey(today, 10),
+      status: "active",
+      pausedRemainingDays: null,
+      pausedSince: null,
+      remainingDays: 10,
+      createdAt: fiveDaysAgoIso,
+      updatedAt: nowIso,
+    },
+    {
+      id: "seed-goal-3",
+      name: "Learn piano",
+      startDate: shiftDateKey(today, -14),
+      endDate: shiftDateKey(today, 16),
+      status: "paused",
+      pausedRemainingDays: 18,
+      pausedSince: twoDaysAgoIso,
+      remainingDays: 18,
+      createdAt: fourteenDaysAgoIso,
+      updatedAt: twoDaysAgoIso,
+    },
+    {
+      id: "seed-goal-4",
+      name: "30-day detox",
+      startDate: shiftDateKey(today, -35),
+      endDate: shiftDateKey(today, -5),
+      status: "completed",
+      pausedRemainingDays: null,
+      pausedSince: null,
+      remainingDays: 0,
+      createdAt: thirtyFiveDaysAgoIso,
+      updatedAt: fiveDaysAgoIso,
+    },
+    {
+      id: "seed-goal-5",
+      name: "Declutter room",
+      startDate: shiftDateKey(today, -22),
+      endDate: shiftDateKey(today, -2),
+      status: "completed",
+      pausedRemainingDays: null,
+      pausedSince: null,
+      remainingDays: 0,
+      createdAt: fourteenDaysAgoIso,
+      updatedAt: twoDaysAgoIso,
+    },
+    {
+      id: "seed-goal-6",
+      name: "Learn Spanish",
+      startDate: shiftDateKey(today, -180),
+      endDate: shiftDateKey(today, -90),
+      status: "completed",
+      pausedRemainingDays: null,
+      pausedSince: null,
+      remainingDays: 0,
+      createdAt: oneEightyDaysAgoIso,
+      updatedAt: ninetyDaysAgoIso,
+    },
+    {
+      id: "seed-goal-7",
+      name: "Run first 5K",
+      startDate: shiftDateKey(today, -95),
+      endDate: shiftDateKey(today, -50),
+      status: "completed",
+      pausedRemainingDays: null,
+      pausedSince: null,
+      remainingDays: 0,
+      createdAt: ninetyFiveDaysAgoIso,
+      updatedAt: fiftyDaysAgoIso,
+    },
+    {
+      id: "seed-goal-8",
+      name: "Inbox zero",
+      startDate: shiftDateKey(today, -15),
+      endDate: shiftDateKey(today, -1),
+      status: "completed",
+      pausedRemainingDays: null,
+      pausedSince: null,
+      remainingDays: 0,
+      createdAt: fourteenDaysAgoIso,
+      updatedAt: oneDayAgoIso,
+    },
+    {
+      id: "seed-goal-9",
+      name: "Read 12 books",
+      startDate: shiftDateKey(today, -60),
+      endDate: today,
+      status: "completed",
+      pausedRemainingDays: null,
+      pausedSince: null,
+      remainingDays: 0,
+      createdAt: sixtyDaysAgoIso,
+      updatedAt: nowIso,
+    },
+  ]);
+
+  pausesByOwner.set(key, [
+    {
+      id: "seed-pause-1",
+      goalId: "seed-goal-3",
+      startedAt: twoDaysAgoIso,
+      endedAt: null,
+    },
+  ]);
+}
+
 function readGoals(ownerId = activeOwnerId): CountdownGoal[] {
+  ensureSeeded(ownerId);
   return goalsByOwner.get(ownerId) ?? [];
 }
 
@@ -16,6 +159,7 @@ function writeGoals(next: CountdownGoal[], ownerId = activeOwnerId): void {
 }
 
 function readPauses(ownerId = activeOwnerId): PausePeriod[] {
+  ensureSeeded(ownerId);
   return pausesByOwner.get(ownerId) ?? [];
 }
 

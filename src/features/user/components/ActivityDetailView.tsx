@@ -1,8 +1,18 @@
 import { hexToRgba } from "../../../theme/themes";
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTheme } from "../../../theme/useTheme";
-import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
-import Animated, { SharedValue, interpolate, useAnimatedStyle } from "react-native-reanimated";
+import { BackHandler, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Gesture, GestureDetector } from "react-native-gesture-handler";
+import Animated, {
+  Easing,
+  SharedValue,
+  interpolate,
+  runOnJS,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+  withTiming,
+} from "react-native-reanimated";
 import Svg, {
   Circle,
   Defs,
@@ -16,14 +26,9 @@ import Svg, {
   Text as SvgText,
 } from "react-native-svg";
 import {
-  BookOpen,
-  CheckCircle2,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
-  ClipboardList,
-  Flame,
-  Target,
   Undo2,
 } from "lucide-react-native";
 import {
@@ -38,31 +43,53 @@ import {
 import CompletedHeaderBar from "../../../components/CompletedHeaderBar";
 import { CARD_NUMBER, DETAIL_TITLE } from "./sharedText";
 
-type FilterMode = "day" | "week" | "month" | "year" | "custom";
+type FilterMode = "all" | "day" | "week" | "month" | "year" | "custom";
 
-const FILTER_OPTIONS: { id: FilterMode; label: string; chartLabel: string }[] = [
+const FILTER_OPTIONS: { id: Exclude<FilterMode, "all">; label: string; chartLabel: string }[] = [
   { id: "day", label: "Today", chartLabel: "Completion breakdown" },
   { id: "week", label: "This week", chartLabel: "Weekly bar chart" },
   { id: "month", label: "This month", chartLabel: "Monthly histogram" },
   { id: "year", label: "This year", chartLabel: "Yearly trend" },
-  { id: "custom", label: "Custom range", chartLabel: "Custom range trend" },
+  { id: "custom", label: "Custom", chartLabel: "Custom range trend" },
 ];
 
 const GOALS_FILTER_OPTIONS: { id: Exclude<FilterMode, "day" | "week">; label: string }[] = [
+  { id: "all", label: "All time" },
   { id: "month", label: "This month" },
   { id: "year", label: "This year" },
-  { id: "custom", label: "Custom range" },
+  { id: "custom", label: "Custom" },
 ];
 
-type StreakFilterMode = "all" | "0_50" | "50_100" | "100_150" | "custom";
+const DIARY_FILTER_OPTIONS: { id: Exclude<FilterMode, "day">; label: string }[] = [
+  { id: "all", label: "All time" },
+  { id: "week", label: "This week" },
+  { id: "month", label: "This month" },
+  { id: "year", label: "This year" },
+  { id: "custom", label: "Custom" },
+];
+
+type CommonTaskFilterMode = "all" | "completed" | "pending";
+
+const COMMON_FILTER_OPTIONS: { id: CommonTaskFilterMode; label: string }[] = [
+  { id: "all", label: "All" },
+  { id: "completed", label: "Completed" },
+  { id: "pending", label: "Pending" },
+];
+
+type StreakFilterMode = "all" | "0_50" | "51_100" | "101_150" | "custom";
 
 const STREAK_FILTER_OPTIONS: { id: StreakFilterMode; label: string }[] = [
   { id: "all", label: "All" },
   { id: "0_50", label: "0–50" },
-  { id: "50_100", label: "50–100" },
-  { id: "100_150", label: "100–150" },
+  { id: "51_100", label: "51–100" },
+  { id: "101_150", label: "101–150" },
   { id: "custom", label: "Custom" },
 ];
+
+const MONTH_LABELS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] as const;
+const CALENDAR_BODY_HEIGHT = 296;
+
+type ActiveModal = null | "filter_menu" | "custom_date" | "custom_streak" | "date_picker";
 
 
 function toDateKey(date: Date): string {
@@ -83,7 +110,7 @@ function formatShortDate(key: string): string {
   });
 }
 
-function getPresetRange(mode: Exclude<FilterMode, "custom">): {
+function getPresetRange(mode: Exclude<FilterMode, "all" | "custom">): {
   startDate: string;
   endDate: string;
   label: string;
@@ -166,37 +193,157 @@ const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);  useEffec
   }, [closing]);
 
   const isDailyTasks = category === "daily_tasks";
+  const isCommonTasks = category === "common_tasks";
   const isGoals = category === "goals";
   const isStreaks = category === "streaks";
-  const hasFilter = isDailyTasks || isGoals || isStreaks;
+  const isDiary = category === "diary";
   const todayKey = useMemo(() => toDateKey(new Date()), []);
-  const [filterMode, setFilterMode] = useState<FilterMode>(() => (isGoals ? "month" : "day"));
-  const [filterMenuOpen, setFilterMenuOpen] = useState(false);
+  const [filterMode, setFilterMode] = useState<FilterMode>(() =>
+    isGoals || isDiary ? "all" : "day",
+  );
+  const rootRef = useRef<React.ComponentRef<typeof View>>(null);
+  const filterBtnRef = useRef<React.ComponentRef<typeof View>>(null);
+  const closingDropdownRef = useRef(false);
+  const [activeModal, setActiveModal] = useState<ActiveModal>(null);
+  const [pickerView, setPickerView] = useState<"days" | "months" | "years">("days");
+  const [dropdownAnchor, setDropdownAnchor] = useState({
+    top: 96,
+    right: 40,
+    width: isStreaks ? 76 : 94,
+    height: 34,
+  });
+  const dropdownProgress = useSharedValue(0);
+
+  const closeDropdown = (afterClose?: () => void) => {
+    if (closingDropdownRef.current) return;
+    closingDropdownRef.current = true;
+    const finish = () => {
+      closingDropdownRef.current = false;
+      setActiveModal(null);
+      afterClose?.();
+    };
+    dropdownProgress.set(
+      withTiming(
+        0,
+        { duration: 170, easing: Easing.in(Easing.cubic) },
+        (finished) => {
+          if (finished) runOnJS(finish)();
+        },
+      ),
+    );
+  };
+
+  useEffect(() => {
+    if (activeModal !== "filter_menu") return;
+    closingDropdownRef.current = false;
+    dropdownProgress.set(
+      withTiming(1, {
+        duration: 240,
+        easing: Easing.bezier(0.22, 1, 0.36, 1),
+      }),
+    );
+  }, [activeModal, dropdownProgress]);
+
+  const dropdownCardAnimStyle = useAnimatedStyle(() => ({
+    maxHeight: interpolate(
+      dropdownProgress.value,
+      [0, 1],
+      [dropdownAnchor.height, 260],
+      "clamp",
+    ),
+    shadowOpacity: interpolate(dropdownProgress.value, [0, 1], [0.06, 0.2], "clamp"),
+  }));
+
+  const dropdownBodyAnimStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(dropdownProgress.value, [0.08, 0.85], [0, 1], "clamp"),
+    transform: [{ translateY: interpolate(dropdownProgress.value, [0, 1], [-8, 0], "clamp") }],
+  }));
+
+  const dropdownChevronAnimStyle = useAnimatedStyle(() => ({
+    transform: [{ rotate: `${interpolate(dropdownProgress.value, [0, 1], [0, 180], "clamp")}deg` }],
+  }));
+
+  const toggleFilterDropdown = () => {
+    if (activeModal !== null) {
+      closeDropdown();
+      return;
+    }
+    const rootNode = rootRef.current;
+    const btnNode = filterBtnRef.current;
+    if (!rootNode || !btnNode) {
+      dropdownProgress.set(0);
+      setActiveModal("filter_menu");
+      return;
+    }
+    rootNode.measureInWindow((rx, ry, rw) => {
+      btnNode.measureInWindow((bx, by, bw, bh) => {
+        if (rw > 0 && bw > 0 && bh > 0) {
+          setDropdownAnchor({
+            // Match the exact measured trigger bounds so both edges align pixel-for-pixel.
+            top: Math.max(0, by - ry),
+            right: Math.max(0, rw - (bx - rx + bw)),
+            width: bw,
+            height: bh,
+          });
+        }
+        dropdownProgress.set(0);
+        setActiveModal("filter_menu");
+      });
+    });
+  };
+
+  useEffect(() => {
+    if (activeModal === null) return;
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      if (activeModal === "date_picker") {
+        if (pickerView !== "days") setPickerView("days");
+        else setActiveModal("custom_date");
+      } else if (activeModal === "custom_date" || activeModal === "custom_streak") {
+        setActiveModal(null);
+      } else {
+        closeDropdown();
+      }
+      return true;
+    });
+    return () => sub.remove();
+  });
+  const [commonFilter, setCommonFilter] = useState<CommonTaskFilterMode>("all");
   const [streakFilter, setStreakFilter] = useState<StreakFilterMode>("all");
   const [streakMin, setStreakMin] = useState(0);
   const [streakMax, setStreakMax] = useState(50);
-  const [streakCustomModalOpen, setStreakCustomModalOpen] = useState(false);
   const [draftStreakMin, setDraftStreakMin] = useState("0");
   const [draftStreakMax, setDraftStreakMax] = useState("50");
   const [streakCustomError, setStreakCustomError] = useState<string | null>(null);
   const [customStart, setCustomStart] = useState(todayKey);
   const [customEnd, setCustomEnd] = useState(todayKey);
-  const [customModalOpen, setCustomModalOpen] = useState(false);
   const [draftStart, setDraftStart] = useState(todayKey);
   const [draftEnd, setDraftEnd] = useState(todayKey);
   const [customError, setCustomError] = useState<string | null>(null);
-  const [pickerTarget, setPickerTarget] = useState<"start" | "end" | null>(null);
+  const [pickerTarget, setPickerTarget] = useState<"start" | "end">("start");
   const [pickerMonth, setPickerMonth] = useState(
     () => new Date(new Date().getFullYear(), new Date().getMonth(), 1),
+  );
+  const [yearPageStart, setYearPageStart] = useState(
+    () => Math.floor(new Date().getFullYear() / 12) * 12,
   );
   const [recentExpanded, setRecentExpanded] = useState(false);
 
   const activeRange = useMemo(() => {
+    if (filterMode === "all") {
+      return {
+        startDate: "",
+        endDate: "",
+        label: "All time",
+      };
+    }
     if (filterMode === "custom") {
       return {
         startDate: customStart,
         endDate: customEnd,
-        label: `${formatShortDate(customStart)} – ${formatShortDate(customEnd)}`,
+        label:
+          customStart === customEnd
+            ? formatShortDate(customStart)
+            : `${formatShortDate(customStart)} – ${formatShortDate(customEnd)}`,
       };
     }
     return getPresetRange(filterMode);
@@ -204,32 +351,57 @@ const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);  useEffec
 
   const dailyRangeStats = useMemo(() => {
     if (!isDailyTasks) return null;
-    return getDailyTasksRangeStats(
-      activeRange.startDate,
-      activeRange.endDate,
-      filterMode,
-      ownerId,
-    );
-  }, [activeRange.endDate, activeRange.startDate, filterMode, isDailyTasks, ownerId]);
+    const mode = filterMode === "all" ? "day" : filterMode;
+    const start = filterMode === "all" ? todayKey : activeRange.startDate;
+    const end = filterMode === "all" ? todayKey : activeRange.endDate;
+    return getDailyTasksRangeStats(start, end, mode, ownerId);
+  }, [activeRange.endDate, activeRange.startDate, filterMode, isDailyTasks, ownerId, todayKey]);
 
-  const activeFilterOptions = isGoals ? GOALS_FILTER_OPTIONS : FILTER_OPTIONS;
+  const activeFilterOptions: { id: FilterMode; label: string }[] = isGoals
+    ? GOALS_FILTER_OPTIONS
+    : isDiary
+      ? DIARY_FILTER_OPTIONS
+      : FILTER_OPTIONS;
   const currentFilterMeta =
-    FILTER_OPTIONS.find((opt) => opt.id === filterMode) ?? FILTER_OPTIONS[0];
+    FILTER_OPTIONS.find((opt) => opt.id === filterMode) ??
+    (filterMode === "all"
+      ? { id: "all" as const, label: "All time", chartLabel: "All time" }
+      : FILTER_OPTIONS[0]);
+
+  const filteredCommonItems = useMemo(() => {
+    if (!isCommonTasks) return [];
+    if (commonFilter === "completed") {
+      return details.commonTasks.items.filter((item) => item.completed);
+    }
+    if (commonFilter === "pending") {
+      return details.commonTasks.items.filter((item) => !item.completed);
+    }
+    return details.commonTasks.items;
+  }, [commonFilter, details.commonTasks.items, isCommonTasks]);
 
   const filteredAchievedGoals = useMemo(() => {
     if (!isGoals) return [];
+    if (filterMode === "all") return details.goals.achievedGoals;
     return details.goals.achievedGoals.filter(
       (g) => g.completedDate >= activeRange.startDate && g.completedDate <= activeRange.endDate,
     );
-  }, [activeRange.endDate, activeRange.startDate, details.goals.achievedGoals, isGoals]);
+  }, [activeRange.endDate, activeRange.startDate, details.goals.achievedGoals, filterMode, isGoals]);
+
+  const filteredDiaryEntries = useMemo(() => {
+    if (!isDiary) return [];
+    if (filterMode === "all") return details.diary.entries;
+    return details.diary.entries.filter(
+      (entry) => entry.date >= activeRange.startDate && entry.date <= activeRange.endDate,
+    );
+  }, [activeRange.endDate, activeRange.startDate, details.diary.entries, filterMode, isDiary]);
 
   const filteredStreakPlants = useMemo(() => {
     if (!isStreaks) return [];
     return details.streaks.plants.filter((p) => {
       if (streakFilter === "all") return true;
       if (streakFilter === "0_50") return p.streak >= 0 && p.streak <= 50;
-      if (streakFilter === "50_100") return p.streak >= 50 && p.streak <= 100;
-      if (streakFilter === "100_150") return p.streak >= 100 && p.streak <= 150;
+      if (streakFilter === "51_100") return p.streak >= 51 && p.streak <= 100;
+      if (streakFilter === "101_150") return p.streak >= 101 && p.streak <= 150;
       return p.streak >= streakMin && p.streak <= streakMax;
     });
   }, [details.streaks.plants, isStreaks, streakFilter, streakMax, streakMin]);
@@ -239,16 +411,30 @@ const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);  useEffec
     return STREAK_FILTER_OPTIONS.find((opt) => opt.id === streakFilter)?.label ?? "All";
   }, [streakFilter, streakMax, streakMin]);
 
+  const commonFilterLabel =
+    COMMON_FILTER_OPTIONS.find((opt) => opt.id === commonFilter)?.label ?? "All";
+
+  const activeFilterPillLabel = isStreaks
+    ? streakFilterLabel
+    : isCommonTasks
+      ? commonFilterLabel
+      : currentFilterMeta.label;
+
+  const handleSelectCommonFilter = (mode: CommonTaskFilterMode) => {
+    setCommonFilter(mode);
+    closeDropdown();
+  };
+
   const handleSelectStreakFilter = (mode: StreakFilterMode) => {
-    setFilterMenuOpen(false);
     if (mode === "custom") {
       setDraftStreakMin(String(streakMin));
       setDraftStreakMax(String(streakMax));
       setStreakCustomError(null);
-      setStreakCustomModalOpen(true);
+      setActiveModal("custom_streak");
       return;
     }
     setStreakFilter(mode);
+    closeDropdown();
   };
 
   const applyCustomStreakRange = () => {
@@ -271,19 +457,19 @@ const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);  useEffec
     setStreakMin(Math.floor(minVal));
     setStreakMax(Math.floor(maxVal));
     setStreakFilter("custom");
-    setStreakCustomModalOpen(false);
+    setActiveModal(null);
   };
 
   const handleSelectFilter = (mode: FilterMode) => {
-    setFilterMenuOpen(false);
     if (mode === "custom") {
       setDraftStart(customStart);
       setDraftEnd(customEnd);
       setCustomError(null);
-      setCustomModalOpen(true);
+      setActiveModal("custom_date");
       return;
     }
     setFilterMode(mode);
+    closeDropdown();
   };
 
   const applyCustomRange = () => {
@@ -294,13 +480,16 @@ const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);  useEffec
     setCustomStart(draftStart);
     setCustomEnd(draftEnd);
     setFilterMode("custom");
-    setCustomModalOpen(false);
+    setActiveModal(null);
   };
 
   const openDatePicker = (target: "start" | "end") => {
     const base = parseLocalDate(target === "start" ? draftStart : draftEnd);
     setPickerMonth(new Date(base.getFullYear(), base.getMonth(), 1));
+    setYearPageStart(Math.floor(base.getFullYear() / 12) * 12);
+    setPickerView("days");
     setPickerTarget(target);
+    setActiveModal("date_picker");
   };
 
   const calendarWeeks = useMemo(() => {
@@ -318,14 +507,74 @@ const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);  useEffec
     return weeks;
   }, [pickerMonth]);
 
+  const calendarSwipeX = useSharedValue(0);
+  const calendarSwipeTriggered = useSharedValue(false);
+
+  const handleCalendarSwipeStep = useCallback(
+    (delta: number) => {
+      if (pickerView === "years") {
+        setYearPageStart((y) => y + delta * 12);
+      } else if (pickerView === "months") {
+        setPickerMonth((m) => new Date(m.getFullYear() + delta, m.getMonth(), 1));
+      } else {
+        setPickerMonth((m) => new Date(m.getFullYear(), m.getMonth() + delta, 1));
+      }
+    },
+    [pickerView],
+  );
+
+  const stepCalendarWithAnim = useCallback(
+    (delta: number) => {
+      calendarSwipeX.set(delta > 0 ? 52 : -52);
+      calendarSwipeX.set(withSpring(0, { damping: 24, stiffness: 300, mass: 0.7 }));
+      handleCalendarSwipeStep(delta);
+    },
+    [calendarSwipeX, handleCalendarSwipeStep],
+  );
+
+  const calendarSwipeGesture = useMemo(
+    () =>
+      Gesture.Pan()
+        .activeOffsetX([-12, 12])
+        .failOffsetY([-12, 12])
+        .onBegin(() => {
+          calendarSwipeTriggered.set(false);
+        })
+        .onUpdate((event) => {
+          calendarSwipeX.set(Math.max(-90, Math.min(90, event.translationX * 0.55)));
+        })
+        .onEnd((event) => {
+          const isQuickFlick = Math.abs(event.velocityX) > 260;
+          const isDrag = Math.abs(event.translationX) > 40;
+          if (isQuickFlick || isDrag) {
+            calendarSwipeTriggered.set(true);
+            const delta = (isQuickFlick ? event.velocityX : event.translationX) < 0 ? 1 : -1;
+            calendarSwipeX.set(delta > 0 ? 64 : -64);
+            calendarSwipeX.set(withSpring(0, { damping: 24, stiffness: 300, mass: 0.7 }));
+            runOnJS(handleCalendarSwipeStep)(delta);
+          } else {
+            calendarSwipeX.set(withSpring(0, { damping: 24, stiffness: 300, mass: 0.7 }));
+          }
+        })
+        .onFinalize(() => {
+          if (!calendarSwipeTriggered.get()) {
+            calendarSwipeX.set(withSpring(0, { damping: 24, stiffness: 300, mass: 0.7 }));
+          }
+        }),
+    [calendarSwipeTriggered, calendarSwipeX, handleCalendarSwipeStep],
+  );
+
+  const calendarGridStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: calendarSwipeX.value }],
+    opacity: 1 - Math.min(0.25, Math.abs(calendarSwipeX.value) / 220),
+  }));
+
   let title = "Activity";
   let heroValue = "0";
   let heroSubtitle = "";
   let tiles: { label: string; value: string }[] = [];
   let recent: ActivityRecentItem[] = [];
   let emptyRecent = "No activity yet.";
-  let Icon: React.ComponentType<{ size?: number; color?: string; strokeWidth?: number }> =
-    CheckCircle2;
 
   switch (category) {
     case "daily_tasks": {
@@ -341,23 +590,36 @@ const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);  useEffec
       ];
       recent = s.recent;
       emptyRecent = "No tasks scheduled in this period.";
-      Icon = CheckCircle2;
       break;
     }
     case "common_tasks": {
-      const c = details.commonTasks;
+      const filteredCompleted = filteredCommonItems.filter((item) => item.completed).length;
+      const filteredPending = filteredCommonItems.length - filteredCompleted;
+      const filteredTotal = filteredCommonItems.length;
+      const filteredRate = filteredTotal > 0 ? Math.round((filteredCompleted / filteredTotal) * 100) : 0;
       title = "Common tasks";
-      heroValue = String(c.completed);
-      heroSubtitle = "completed";
+      heroValue = String(commonFilter === "pending" ? filteredPending : filteredCompleted);
+      heroSubtitle =
+        commonFilter === "all"
+          ? "completed"
+          : commonFilter === "completed"
+            ? "completed filter"
+            : "pending filter";
       tiles = [
-        { label: "Completed", value: String(c.completed) },
-        { label: "Pending", value: String(c.pending) },
-        { label: "Total tasks", value: String(c.total) },
-        { label: "Completion rate", value: `${c.total > 0 ? Math.round((c.completed / c.total) * 100) : 0}%` },
+        { label: "Completed", value: String(filteredCompleted) },
+        { label: "Pending", value: String(filteredPending) },
+        { label: "Total tasks", value: String(filteredTotal) },
+        { label: "Completion rate", value: `${filteredRate}%` },
       ];
-      recent = c.recent;
-      emptyRecent = "No common tasks yet.";
-      Icon = ClipboardList;
+      recent = filteredCommonItems.slice(0, 12).map((item) => ({
+        id: item.id,
+        title: item.title,
+        meta: item.completed ? "Completed" : "Pending",
+      }));
+      emptyRecent =
+        commonFilter === "all"
+          ? "No common tasks yet."
+          : `No ${commonFilter} common tasks.`;
       break;
     }
     case "goals": {
@@ -366,14 +628,24 @@ const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);  useEffec
       heroValue = String(filteredAchievedGoals.length);
       heroSubtitle = activeRange.label;
       tiles = [
-        { label: "Active", value: String(g.active) },
-        { label: "Paused", value: String(g.paused) },
+        { label: "Active now", value: String(g.active) },
+        { label: "Paused now", value: String(g.paused) },
         { label: "Achieved", value: String(filteredAchievedGoals.length) },
         { label: "Total goals", value: String(g.total) },
       ];
-      recent = g.recent;
-      emptyRecent = "No goals yet.";
-      Icon = Target;
+      recent =
+        filterMode === "all"
+          ? g.recent
+          : filteredAchievedGoals
+              .slice()
+              .sort((a, b) => b.completedDate.localeCompare(a.completedDate))
+              .map((goal) => ({
+                id: goal.id,
+                title: goal.name,
+                meta: `Achieved · ${goal.durationDays}d · ${formatShortDate(goal.completedDate)}`,
+              }));
+      emptyRecent =
+        filterMode === "all" ? "No goals yet." : "No goals achieved in this period.";
       break;
     }
     case "streaks": {
@@ -389,28 +661,40 @@ const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);  useEffec
         { label: "Total habits", value: String(filteredStreakPlants.length) },
         { label: "Best streak", value: `${filteredBest}d` },
       ];
-      recent = details.streaks.recent;
+      recent = filteredStreakPlants.map((p) => ({
+        id: p.id,
+        title: p.name,
+        meta: `${p.streak} day${p.streak === 1 ? "" : "s"} · ${p.checkedInToday ? "Checked in today" : "Not checked in"}`,
+      }));
       emptyRecent = "No streaks in this range.";
-      Icon = Flame;
       break;
     }
     case "diary": {
       title = "Diary";
-      heroValue = String(details.diary.totalEntries);
-      heroSubtitle = details.diary.totalEntries === 1 ? "entry" : "entries";
+      heroValue = String(filteredDiaryEntries.length);
+      heroSubtitle =
+        filterMode === "all"
+          ? filteredDiaryEntries.length === 1
+            ? "entry"
+            : "entries"
+          : activeRange.label;
       tiles = [
-        { label: "Saved entries", value: String(details.diary.totalEntries) },
+        { label: "Saved entries", value: String(filteredDiaryEntries.length) },
         { label: "Today", value: details.diary.writtenToday ? "Saved" : "Not yet" },
       ];
-      recent = details.diary.recent;
-      emptyRecent = "No diary entries yet.";
-      Icon = BookOpen;
+      recent = filteredDiaryEntries.slice(0, 12).map((entry) => ({
+        id: entry.date,
+        title: entry.title,
+        meta: "Entry saved",
+      }));
+      emptyRecent =
+        filterMode === "all" ? "No diary entries yet." : "No diary entries in this period.";
       break;
     }
   }
 
   return (
-    <View className="flex-1">
+    <View ref={rootRef} className="flex-1">
       {/* Top Bar: title is pinned to the exact spot where the moving title stops */}
       <View
         style={{
@@ -432,37 +716,50 @@ const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);  useEffec
           >
             <Undo2 size={21} color="#121212" strokeWidth={2.2} />
           </Pressable>
-          <Animated.Text
-            numberOfLines={1}
-            style={[DETAIL_TITLE, { position: "absolute", left: 52, top: 7 }, realSharedTextStyle]}
+          <View
+            pointerEvents="none"
+            style={{ position: "absolute", left: 52, top: 7, right: 0, pointerEvents: "none" }}
           >
-            {title}
-          </Animated.Text>
+            <Animated.Text
+              pointerEvents="none"
+              numberOfLines={1}
+              style={[DETAIL_TITLE, { pointerEvents: "none" }, realSharedTextStyle]}
+            >
+              {title}
+            </Animated.Text>
+          </View>
         </View>
       </View>
       <ScrollView
         ref={scrollRef}
         className="flex-1"
         contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 120, paddingTop: 12 }}
+        keyboardShouldPersistTaps="handled"
+        onScrollBeginDrag={() => {
+          if (activeModal === "filter_menu") closeDropdown();
+        }}
         showsVerticalScrollIndicator={false}
       >
 
-      {/* Hero Card — Filter Dropdown sits inside at the top-right slot for Daily tasks */}
+      {/* Hero Card — Filter Dropdown sits inside at the top-right slot */}
       <View className="rounded-[24px]" style={[theme.frostedCard, { padding: 20 }]}>
         <View className="flex-row items-center justify-between">
-          <Animated.View className="min-w-0 flex-1 pr-3">
-            {/* Drawn exactly like the moving number: card text scaled by 36/26 */}
-            <View style={{ height: 40 }}>
+          <Animated.View
+            pointerEvents="none"
+            style={{ flex: 1, minWidth: 0, paddingRight: 12, pointerEvents: "none" }}
+          >
+            {/* Drawn like the moving number (scaled 36/26), sized to its text so it never covers the filter button */}
+            <View pointerEvents="none" style={{ height: 40, overflow: "visible", alignSelf: "flex-start", pointerEvents: "none" }}>
               <Animated.Text
+                pointerEvents="none"
+                numberOfLines={1}
                 style={[
                   CARD_NUMBER,
                   {
-                    position: "absolute",
-                    left: 0,
-                    top: (40 - 32 * (36 / 26)) / 2,
-                    width: 240,
+                    marginTop: (40 - 32 * (36 / 26)) / 2,
                     transformOrigin: "left top",
                     transform: [{ scale: 36 / 26 }],
+                    pointerEvents: "none",
                   },
                   realSharedTextStyle,
                 ]}
@@ -471,50 +768,84 @@ const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);  useEffec
               </Animated.Text>
             </View>
             <Animated.Text
+              pointerEvents="none"
               numberOfLines={1}
               style={[
-                { marginTop: 2, fontSize: 12, lineHeight: 16, fontWeight: "600", color: theme.muted },
+                { marginTop: 2, fontSize: 12, lineHeight: 16, fontWeight: "600", color: theme.muted, pointerEvents: "none" },
                 realHeroSubtitleStyle,
               ]}
             >
               {heroSubtitle}
             </Animated.Text>
           </Animated.View>
-          {hasFilter ? (
+          <View
+            ref={filterBtnRef}
+            collapsable={false}
+            style={{ flexShrink: 0, zIndex: 20, opacity: activeModal === "filter_menu" ? 0 : 1 }}
+          >
             <Pressable
-              onPress={() => setFilterMenuOpen(true)}
+              onPress={toggleFilterDropdown}
+              hitSlop={12}
               accessibilityRole="button"
-              accessibilityLabel={`Filter: ${currentFilterMeta.label}`}
-              className="flex-row items-center gap-1.5 rounded-full px-3.5 py-2 active:opacity-80"
-              style={{
-                backgroundColor: theme.charcoal,
-              }}
+              accessibilityState={{ expanded: activeModal !== null }}
+              accessibilityLabel={`Filter: ${activeFilterPillLabel}`}
             >
-              <Text className="text-[12px] font-bold" style={{ color: theme.surface }}>
-                {isStreaks ? streakFilterLabel : currentFilterMeta.label}
-              </Text>
-              <ChevronDown size={14} color={theme.mid} strokeWidth={2.4} />
+              {({ pressed }) => (
+                <View
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    minWidth: isStreaks ? 76 : 94,
+                    minHeight: 34,
+                    paddingHorizontal: 10,
+                    paddingVertical: 6,
+                    borderRadius: 14,
+                    backgroundColor: theme.charcoal,
+                    borderWidth: 1,
+                    borderColor: hexToRgba(theme.surface, 0.25),
+                    opacity: pressed ? 0.78 : 1,
+                  }}
+                >
+                  <Text
+                    style={{
+                      flex: 1,
+                      marginRight: 4,
+                      fontSize: 11.5,
+                      lineHeight: 16,
+                      fontWeight: "700",
+                      color: "#FFFFFF",
+                      textAlign: "left",
+                    }}
+                  >
+                    {activeFilterPillLabel}
+                  </Text>
+                  <ChevronDown
+                    size={12}
+                    color={theme.mid}
+                    strokeWidth={2.5}
+                    style={{ flexShrink: 0 }}
+                  />
+                </View>
+              )}
             </Pressable>
-          ) : (
-            <View
-              className="h-12 w-12 items-center justify-center rounded-[18px]"
-              style={{ backgroundColor: theme.mid }}
-            >
-              <Icon size={23} color="#121212" strokeWidth={2.1} />
-            </View>
-          )}
+          </View>
         </View>
 
         {isDailyTasks && dailyRangeStats ? (
           <View className="mt-4">
             <Text className="mb-2 text-[11px] font-bold uppercase tracking-wide" style={{ color: theme.muted }}>
-              {currentFilterMeta.chartLabel}
+              {filterMode === "custom" && activeRange.startDate === activeRange.endDate
+                ? "Completion breakdown"
+                : currentFilterMeta.chartLabel}
             </Text>
-            {filterMode === "day" ? (
+            {filterMode === "day" ||
+            (filterMode === "custom" && activeRange.startDate === activeRange.endDate) ? (
               <DailyPieChart
                 completed={dailyRangeStats.completed}
                 pending={dailyRangeStats.pending}
                 rate={dailyRangeStats.rate}
+                totalLabel={filterMode === "day" ? "Total today" : "Total in day"}
               />
             ) : filterMode === "week" ? (
               <WeeklyBarChart points={dailyRangeStats.points} />
@@ -529,16 +860,22 @@ const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);  useEffec
             <Text className="mb-2 text-[11px] font-bold uppercase tracking-wide" style={{ color: theme.muted }}>
               Completion breakdown
             </Text>
-            <DailyPieChart
-              completed={details.commonTasks.completed}
-              pending={details.commonTasks.pending}
-              rate={
-                details.commonTasks.total > 0
-                  ? Math.round((details.commonTasks.completed / details.commonTasks.total) * 100)
-                  : 0
-              }
-              totalLabel="Total tasks"
-            />
+            {(() => {
+              const cCompleted = filteredCommonItems.filter((item) => item.completed).length;
+              const cPending = filteredCommonItems.length - cCompleted;
+              const cRate =
+                filteredCommonItems.length > 0
+                  ? Math.round((cCompleted / filteredCommonItems.length) * 100)
+                  : 0;
+              return (
+                <DailyPieChart
+                  completed={cCompleted}
+                  pending={cPending}
+                  rate={cRate}
+                  totalLabel="Total tasks"
+                />
+              );
+            })()}
           </View>
         ) : category === "goals" ? (
           <View className="mt-2.5">
@@ -552,7 +889,10 @@ const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);  useEffec
             <Text className="mb-1.5 text-[11px] font-bold uppercase tracking-wide" style={{ color: theme.muted }}>
               Streak garden
             </Text>
-            <StreakPlantGardenChart plants={filteredStreakPlants} />
+            <StreakPlantGardenChart
+              plants={filteredStreakPlants}
+              isFiltered={streakFilter !== "all"}
+            />
           </View>
         ) : null}
       </View>
@@ -617,345 +957,601 @@ const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);  useEffec
           </View>
         ) : null}
       </View>
+      </ScrollView>
 
-      {/* Filter Dropdown Modal */}
-      <Modal
-        visible={filterMenuOpen}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setFilterMenuOpen(false)}
-      >
+      {/* Unified in-place dropdown for preset options */}
+      {activeModal === "filter_menu" ? (
         <View
-          className="flex-1 items-center justify-center px-6"
-          style={{ backgroundColor: "rgba(18, 18, 18, 0.45)" }}
+          pointerEvents="box-none"
+          style={[StyleSheet.absoluteFill, { zIndex: 200, elevation: 200 }]}
         >
           <Pressable
-            className="absolute inset-0"
-            onPress={() => setFilterMenuOpen(false)}
+            style={StyleSheet.absoluteFill}
+            onPress={() => closeDropdown()}
             accessibilityRole="button"
-            accessibilityLabel="Close filter menu"
+            accessibilityLabel="Close filter dropdown"
           />
-          <View
-            className="w-full max-w-[300px] rounded-[24px] px-5 py-4"
-            style={{ backgroundColor: theme.surface, borderWidth: 1, borderColor: theme.slate }}
-          >
-            <Text className="mb-2 text-[16px] font-extrabold" style={{ color: "#121212" }}>
-              {isStreaks ? "Streak range (days)" : "Time period"}
-            </Text>
-            {isStreaks
-              ? STREAK_FILTER_OPTIONS.map((option, idx) => {
-                  const selected = streakFilter === option.id;
-                  return (
-                    <Pressable
-                      key={option.id}
-                      onPress={() => handleSelectStreakFilter(option.id)}
-                      accessibilityRole="radio"
-                      accessibilityState={{ selected }}
-                      className="flex-row items-center gap-3 py-3 active:opacity-75"
-                      style={{
-                        borderBottomWidth: idx === STREAK_FILTER_OPTIONS.length - 1 ? 0 : 1,
-                        borderBottomColor: hexToRgba(theme.slate, 0.3),
-                      }}
-                    >
-                      <View
-                        className="h-5 w-5 items-center justify-center rounded-full border-2"
-                        style={{ borderColor: selected ? theme.charcoal : theme.slate }}
-                      >
-                        {selected ? (
-                          <View
-                            className="h-2.5 w-2.5 rounded-full"
-                            style={{ backgroundColor: theme.charcoal }}
-                          />
-                        ) : null}
-                      </View>
-                      <Text
-                        className={`text-[14px] ${selected ? "font-extrabold" : "font-semibold"}`}
-                        style={{ color: "#121212" }}
-                      >
-                        {option.label}
-                      </Text>
-                    </Pressable>
-                  );
-                })
-              : activeFilterOptions.map((option, idx) => {
-                  const selected = filterMode === option.id;
-                  return (
-                    <Pressable
-                      key={option.id}
-                      onPress={() => handleSelectFilter(option.id)}
-                      accessibilityRole="radio"
-                      accessibilityState={{ selected }}
-                      className="flex-row items-center gap-3 py-3 active:opacity-75"
-                      style={{
-                        borderBottomWidth: idx === activeFilterOptions.length - 1 ? 0 : 1,
-                        borderBottomColor: hexToRgba(theme.slate, 0.3),
-                      }}
-                    >
-                      <View
-                        className="h-5 w-5 items-center justify-center rounded-full border-2"
-                        style={{ borderColor: selected ? theme.charcoal : theme.slate }}
-                      >
-                        {selected ? (
-                          <View
-                            className="h-2.5 w-2.5 rounded-full"
-                            style={{ backgroundColor: theme.charcoal }}
-                          />
-                        ) : null}
-                      </View>
-                      <Text
-                        className={`text-[14px] ${selected ? "font-extrabold" : "font-semibold"}`}
-                        style={{ color: "#121212" }}
-                      >
-                        {option.label}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-          </View>
-        </View>
-      </Modal>
 
-      {/* Custom Streak Day Range Modal */}
-      <Modal
-        visible={streakCustomModalOpen}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setStreakCustomModalOpen(false)}
-      >
-        <View
-          className="flex-1 items-center justify-center px-6"
-          style={{ backgroundColor: "rgba(18, 18, 18, 0.45)" }}
-        >
-          <Pressable
-            className="absolute inset-0"
-            onPress={() => setStreakCustomModalOpen(false)}
-          />
-          <View
-            className="w-full max-w-[320px] rounded-[24px] p-5"
-            style={{ backgroundColor: theme.surface, borderWidth: 1, borderColor: theme.slate }}
+          <Animated.View
+            style={[
+              {
+                position: "absolute",
+                top: dropdownAnchor.top,
+                right: dropdownAnchor.right,
+                width: dropdownAnchor.width,
+                borderRadius: 14,
+                backgroundColor: theme.charcoal,
+                borderWidth: 1,
+                borderColor: hexToRgba(theme.surface, 0.25),
+                shadowColor: "#121212",
+                shadowRadius: 14,
+                shadowOffset: { width: 0, height: 6 },
+                elevation: 16,
+                overflow: "hidden",
+                zIndex: 2,
+              },
+              dropdownCardAnimStyle,
+            ]}
           >
-            <Text className="mb-3 text-[16px] font-extrabold" style={{ color: "#121212" }}>
-              Custom streak range
-            </Text>
-            <View className="flex-row gap-2.5">
-              <View className="flex-1">
-                <Text className="mb-1 text-[10.5px] font-bold" style={{ color: theme.muted }}>
-                  Min days
-                </Text>
-                <TextInput
-                  value={draftStreakMin}
-                  onChangeText={(v) => {
-                    setDraftStreakMin(v.replace(/[^0-9]/g, ""));
-                    setStreakCustomError(null);
-                  }}
-                  keyboardType="number-pad"
-                  maxLength={5}
-                  placeholder="0"
-                  placeholderTextColor={theme.muted}
-                  className="min-h-[44px] rounded-xl px-3 text-[14px] font-bold"
-                  style={{
-                    backgroundColor: theme.mid,
-                    borderWidth: 1,
-                    borderColor: theme.slate,
-                    color: "#121212",
-                  }}
-                />
-              </View>
-              <View className="flex-1">
-                <Text className="mb-1 text-[10.5px] font-bold" style={{ color: theme.muted }}>
-                  Max days
-                </Text>
-                <TextInput
-                  value={draftStreakMax}
-                  onChangeText={(v) => {
-                    setDraftStreakMax(v.replace(/[^0-9]/g, ""));
-                    setStreakCustomError(null);
-                  }}
-                  keyboardType="number-pad"
-                  maxLength={5}
-                  placeholder="50"
-                  placeholderTextColor={theme.muted}
-                  className="min-h-[44px] rounded-xl px-3 text-[14px] font-bold"
-                  style={{
-                    backgroundColor: theme.mid,
-                    borderWidth: 1,
-                    borderColor: theme.slate,
-                    color: "#121212",
-                  }}
-                />
-              </View>
-            </View>
-            {streakCustomError ? (
-              <Text className="mt-2 text-[11px] font-semibold" style={{ color: theme.charcoal }}>
-                {streakCustomError}
-              </Text>
-            ) : null}
-            <View className="mt-4 flex-row justify-end">
-              <Pressable
-                onPress={applyCustomStreakRange}
-                className="rounded-xl px-5 py-2.5 active:opacity-85"
-                style={{ backgroundColor: theme.charcoal }}
+            {/* Unified header row matching the collapsed pill's exact size & position with smoothly rotating chevron */}
+            <Pressable
+              onPress={() => closeDropdown()}
+              accessibilityRole="button"
+              accessibilityLabel={`Collapse filter ${activeFilterPillLabel}`}
+            >
+              <View
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  minHeight: Math.max(32, dropdownAnchor.height - 2),
+                  paddingHorizontal: 10,
+                  paddingVertical: 6,
+                  backgroundColor: theme.charcoal,
+                }}
               >
-                <Text className="text-[13px] font-extrabold" style={{ color: theme.surface }}>
-                  Apply
-                </Text>
-              </Pressable>
-            </View>
-          </View>
-        </View>
-      </Modal>
-
-      {/* Custom Date Range Modal */}
-      <Modal
-        visible={customModalOpen}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setCustomModalOpen(false)}
-      >
-        <View
-          className="flex-1 items-center justify-center px-6"
-          style={{ backgroundColor: "rgba(18, 18, 18, 0.45)" }}
-        >
-          <Pressable
-            className="absolute inset-0"
-            onPress={() => setCustomModalOpen(false)}
-          />
-          <View
-            className="w-full max-w-[340px] rounded-[24px] p-5"
-            style={{ backgroundColor: theme.surface, borderWidth: 1, borderColor: theme.slate }}
-          >
-            <Text className="mb-3 text-[16px] font-extrabold" style={{ color: "#121212" }}>
-              Custom range
-            </Text>
-            <View className="flex-row gap-2.5">
-              <Pressable
-                onPress={() => openDatePicker("start")}
-                className="flex-1 rounded-xl px-3 py-2.5"
-                style={{ backgroundColor: theme.mid, borderWidth: 1, borderColor: theme.slate }}
-              >
-                <Text className="text-[9.5px] font-semibold" style={{ color: theme.muted }}>
-                  From
-                </Text>
-                <Text className="mt-0.5 text-[12px] font-bold" style={{ color: "#121212" }}>
-                  {formatShortDate(draftStart)}
-                </Text>
-              </Pressable>
-              <Pressable
-                onPress={() => openDatePicker("end")}
-                className="flex-1 rounded-xl px-3 py-2.5"
-                style={{ backgroundColor: theme.mid, borderWidth: 1, borderColor: theme.slate }}
-              >
-                <Text className="text-[9.5px] font-semibold" style={{ color: theme.muted }}>
-                  To
-                </Text>
-                <Text className="mt-0.5 text-[12px] font-bold" style={{ color: "#121212" }}>
-                  {formatShortDate(draftEnd)}
-                </Text>
-              </Pressable>
-            </View>
-            {customError ? (
-              <Text className="mt-2 text-[11px] font-semibold" style={{ color: theme.charcoal }}>
-                {customError}
-              </Text>
-            ) : null}
-            <View className="mt-4 flex-row justify-end">
-              <Pressable
-                onPress={applyCustomRange}
-                className="rounded-xl px-5 py-2.5 active:opacity-85"
-                style={{ backgroundColor: theme.charcoal }}
-              >
-                <Text className="text-[13px] font-extrabold" style={{ color: theme.surface }}>
-                  Apply
-                </Text>
-              </Pressable>
-            </View>
-          </View>
-        </View>
-      </Modal>
-
-      {/* Date Picker Modal */}
-      <Modal
-        visible={pickerTarget !== null}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setPickerTarget(null)}
-      >
-        <View
-          className="flex-1 justify-center px-5"
-          style={{ backgroundColor: "rgba(18, 18, 18, 0.48)" }}
-        >
-          <Pressable className="absolute inset-0" onPress={() => setPickerTarget(null)} />
-          <View
-            className="rounded-[24px] p-4"
-            style={{ backgroundColor: theme.surface, borderWidth: 1, borderColor: theme.slate }}
-          >
-            <View className="mb-3 flex-row items-center justify-between">
-              <Pressable
-                onPress={() => setPickerMonth((m) => new Date(m.getFullYear(), m.getMonth() - 1, 1))}
-                className="h-9 w-9 items-center justify-center"
-              >
-                <ChevronLeft size={21} color={theme.charcoal} strokeWidth={2.5} />
-              </Pressable>
-              <Text className="text-[15px] font-extrabold" style={{ color: "#121212" }}>
-                {pickerMonth.toLocaleDateString("en-IN", { month: "long", year: "numeric" })}
-              </Text>
-              <Pressable
-                onPress={() => setPickerMonth((m) => new Date(m.getFullYear(), m.getMonth() + 1, 1))}
-                className="h-9 w-9 items-center justify-center"
-              >
-                <ChevronRight size={21} color={theme.charcoal} strokeWidth={2.5} />
-              </Pressable>
-            </View>
-            <View className="mb-1 flex-row">
-              {["S", "M", "T", "W", "T", "F", "S"].map((d, i) => (
                 <Text
-                  key={`${d}-${i}`}
-                  className="py-1 text-center text-[11px] font-extrabold"
-                  style={{ flex: 1, color: i === 0 ? "#B24C43" : theme.muted }}
+                  style={{
+                    flex: 1,
+                    marginRight: 4,
+                    fontSize: 11.5,
+                    lineHeight: 16,
+                    fontWeight: "700",
+                    color: "#FFFFFF",
+                    textAlign: "left",
+                  }}
                 >
-                  {d}
+                  {activeFilterPillLabel}
                 </Text>
-              ))}
-            </View>
-            {calendarWeeks.map((week, wIdx) => (
-              <View key={`wk-${wIdx}`} className="flex-row">
-                {week.map((day, dIdx) => {
-                  if (day === null) {
-                    return <View key={`bl-${wIdx}-${dIdx}`} style={{ flex: 1, height: 36 }} />;
-                  }
-                  const key = toDateKey(new Date(pickerMonth.getFullYear(), pickerMonth.getMonth(), day));
-                  const selected = key === (pickerTarget === "end" ? draftEnd : draftStart);
-                  return (
-                    <Pressable
-                      key={key}
-                      onPress={() => {
-                        setCustomError(null);
-                        if (pickerTarget === "start") setDraftStart(key);
-                        else setDraftEnd(key);
-                        setPickerTarget(null);
+                <Animated.View style={[{ flexShrink: 0 }, dropdownChevronAnimStyle]}>
+                  <ChevronDown size={12} color={theme.mid} strokeWidth={2.5} />
+                </Animated.View>
+              </View>
+            </Pressable>
+
+            <Animated.View style={dropdownBodyAnimStyle}>
+              {(isStreaks
+                ? STREAK_FILTER_OPTIONS.filter((opt) => streakFilter !== opt.id || opt.id === "custom").map((opt) => ({
+                    id: opt.id,
+                    label: opt.label,
+                    onPress: () => handleSelectStreakFilter(opt.id),
+                  }))
+                : isCommonTasks
+                  ? COMMON_FILTER_OPTIONS.filter((opt) => commonFilter !== opt.id).map((opt) => ({
+                      id: opt.id,
+                      label: opt.label,
+                      onPress: () => handleSelectCommonFilter(opt.id),
+                    }))
+                  : activeFilterOptions.filter((opt) => filterMode !== opt.id || opt.id === "custom").map((opt) => ({
+                      id: opt.id,
+                      label: opt.label,
+                      onPress: () => handleSelectFilter(opt.id),
+                    }))
+              ).map((option) => (
+                <Pressable
+                  key={option.id}
+                  onPress={option.onPress}
+                  accessibilityRole="menuitem"
+                >
+                  {({ pressed }) => (
+                    <View
+                      style={{
+                        paddingHorizontal: 10,
+                        paddingVertical: 8,
+                        backgroundColor: pressed
+                          ? hexToRgba(theme.surface, 0.16)
+                          : theme.charcoal,
+                        borderTopWidth: StyleSheet.hairlineWidth,
+                        borderTopColor: hexToRgba(theme.surface, 0.25),
                       }}
-                      style={{ flex: 1, height: 36, alignItems: "center", justifyContent: "center" }}
                     >
-                      <View
-                        className="h-8 w-8 items-center justify-center rounded-full"
-                        style={{ backgroundColor: selected ? theme.charcoal : "transparent" }}
+                      <Text
+                        style={{
+                          width: "100%",
+                          fontSize: 11.5,
+                          lineHeight: 16,
+                          fontWeight: "600",
+                          color: "#FFFFFF",
+                          textAlign: "left",
+                        }}
                       >
+                        {option.label}
+                      </Text>
+                    </View>
+                  )}
+                </Pressable>
+              ))}
+            </Animated.View>
+          </Animated.View>
+        </View>
+      ) : null}
+
+      {/* Centered popup modal for Custom range, Custom streak days, and Calendar with Month/Year selection */}
+      {activeModal === "custom_streak" || activeModal === "custom_date" || activeModal === "date_picker" ? (
+        <View
+          style={[
+            StyleSheet.absoluteFill,
+            {
+              zIndex: 220,
+              elevation: 220,
+              alignItems: "center",
+              justifyContent: "center",
+              paddingHorizontal: 20,
+              backgroundColor: "rgba(18, 18, 18, 0.45)",
+            },
+          ]}
+        >
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => {
+              if (activeModal === "date_picker") {
+                if (pickerView !== "days") setPickerView("days");
+                else setActiveModal("custom_date");
+              } else {
+                setActiveModal(null);
+              }
+            }}
+            accessibilityRole="button"
+            accessibilityLabel="Close dialog"
+          />
+
+          {activeModal === "custom_streak" ? (
+            <View
+              style={{
+                width: "100%",
+                maxWidth: 320,
+                borderRadius: 24,
+                padding: 20,
+                backgroundColor: theme.surface,
+                borderWidth: 1,
+                borderColor: theme.slate,
+                zIndex: 2,
+                elevation: 16,
+              }}
+            >
+              <Text style={{ marginBottom: 12, fontSize: 16, fontWeight: "800", color: theme.ink }}>
+                Custom streak range
+              </Text>
+              <View style={{ flexDirection: "row", gap: 10 }}>
+                <View style={{ flex: 1 }}>
+                  <Text style={{ marginBottom: 4, fontSize: 10.5, fontWeight: "700", color: theme.muted }}>
+                    Min days
+                  </Text>
+                  <TextInput
+                    value={draftStreakMin}
+                    onChangeText={(v) => {
+                      setDraftStreakMin(v.replace(/[^0-9]/g, ""));
+                      setStreakCustomError(null);
+                    }}
+                    keyboardType="number-pad"
+                    maxLength={5}
+                    placeholder="0"
+                    placeholderTextColor={theme.muted}
+                    style={{
+                      minHeight: 44,
+                      borderRadius: 12,
+                      paddingHorizontal: 12,
+                      fontSize: 14,
+                      fontWeight: "700",
+                      backgroundColor: theme.mid,
+                      borderWidth: 1,
+                      borderColor: theme.slate,
+                      color: theme.ink,
+                    }}
+                  />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={{ marginBottom: 4, fontSize: 10.5, fontWeight: "700", color: theme.muted }}>
+                    Max days
+                  </Text>
+                  <TextInput
+                    value={draftStreakMax}
+                    onChangeText={(v) => {
+                      setDraftStreakMax(v.replace(/[^0-9]/g, ""));
+                      setStreakCustomError(null);
+                    }}
+                    keyboardType="number-pad"
+                    maxLength={5}
+                    placeholder="50"
+                    placeholderTextColor={theme.muted}
+                    style={{
+                      minHeight: 44,
+                      borderRadius: 12,
+                      paddingHorizontal: 12,
+                      fontSize: 14,
+                      fontWeight: "700",
+                      backgroundColor: theme.mid,
+                      borderWidth: 1,
+                      borderColor: theme.slate,
+                      color: theme.ink,
+                    }}
+                  />
+                </View>
+              </View>
+              {streakCustomError ? (
+                <Text style={{ marginTop: 8, fontSize: 11, fontWeight: "600", color: theme.charcoal }}>
+                  {streakCustomError}
+                </Text>
+              ) : null}
+              <View style={{ marginTop: 16, flexDirection: "row", justifyContent: "flex-end", gap: 8 }}>
+                <Pressable onPress={() => setActiveModal(null)}>
+                  <View
+                    style={{
+                      borderRadius: 12,
+                      paddingHorizontal: 16,
+                      paddingVertical: 10,
+                      backgroundColor: theme.mid,
+                    }}
+                  >
+                    <Text style={{ fontSize: 13, fontWeight: "700", color: theme.ink }}>
+                      Cancel
+                    </Text>
+                  </View>
+                </Pressable>
+                <Pressable onPress={applyCustomStreakRange}>
+                  <View
+                    style={{
+                      borderRadius: 12,
+                      paddingHorizontal: 20,
+                      paddingVertical: 10,
+                      backgroundColor: theme.charcoal,
+                    }}
+                  >
+                    <Text style={{ fontSize: 13, fontWeight: "800", color: theme.surface }}>
+                      Apply
+                    </Text>
+                  </View>
+                </Pressable>
+              </View>
+            </View>
+          ) : activeModal === "custom_date" ? (
+            <View
+              style={{
+                width: "100%",
+                maxWidth: 340,
+                borderRadius: 24,
+                padding: 20,
+                backgroundColor: theme.surface,
+                borderWidth: 1,
+                borderColor: theme.slate,
+                zIndex: 2,
+                elevation: 16,
+              }}
+            >
+              <Text style={{ marginBottom: 12, fontSize: 16, fontWeight: "800", color: theme.ink }}>
+                Custom date range
+              </Text>
+              <View style={{ flexDirection: "row", gap: 10 }}>
+                <Pressable onPress={() => openDatePicker("start")} style={{ flex: 1 }}>
+                  <View
+                    style={{
+                      borderRadius: 12,
+                      paddingHorizontal: 12,
+                      paddingVertical: 10,
+                      backgroundColor: theme.mid,
+                      borderWidth: 1,
+                      borderColor: theme.slate,
+                    }}
+                  >
+                    <Text style={{ fontSize: 10, fontWeight: "600", color: theme.muted }}>
+                      From
+                    </Text>
+                    <Text style={{ marginTop: 2, fontSize: 12.5, fontWeight: "700", color: theme.ink }}>
+                      {formatShortDate(draftStart)}
+                    </Text>
+                  </View>
+                </Pressable>
+                <Pressable onPress={() => openDatePicker("end")} style={{ flex: 1 }}>
+                  <View
+                    style={{
+                      borderRadius: 12,
+                      paddingHorizontal: 12,
+                      paddingVertical: 10,
+                      backgroundColor: theme.mid,
+                      borderWidth: 1,
+                      borderColor: theme.slate,
+                    }}
+                  >
+                    <Text style={{ fontSize: 10, fontWeight: "600", color: theme.muted }}>
+                      To
+                    </Text>
+                    <Text style={{ marginTop: 2, fontSize: 12.5, fontWeight: "700", color: theme.ink }}>
+                      {formatShortDate(draftEnd)}
+                    </Text>
+                  </View>
+                </Pressable>
+              </View>
+              {customError ? (
+                <Text style={{ marginTop: 8, fontSize: 11, fontWeight: "600", color: theme.charcoal }}>
+                  {customError}
+                </Text>
+              ) : null}
+              <View style={{ marginTop: 16, flexDirection: "row", justifyContent: "flex-end", gap: 8 }}>
+                <Pressable onPress={() => setActiveModal(null)}>
+                  <View
+                    style={{
+                      borderRadius: 12,
+                      paddingHorizontal: 16,
+                      paddingVertical: 10,
+                      backgroundColor: theme.mid,
+                    }}
+                  >
+                    <Text style={{ fontSize: 13, fontWeight: "700", color: theme.ink }}>
+                      Cancel
+                    </Text>
+                  </View>
+                </Pressable>
+                <Pressable onPress={applyCustomRange}>
+                  <View
+                    style={{
+                      borderRadius: 12,
+                      paddingHorizontal: 20,
+                      paddingVertical: 10,
+                      backgroundColor: theme.charcoal,
+                    }}
+                  >
+                    <Text style={{ fontSize: 13, fontWeight: "800", color: theme.surface }}>
+                      Apply
+                    </Text>
+                  </View>
+                </Pressable>
+              </View>
+            </View>
+          ) : (
+            <GestureDetector gesture={calendarSwipeGesture}>
+            <View
+              style={{
+                width: "100%",
+                borderRadius: 26,
+                borderWidth: 1,
+                borderColor: hexToRgba(theme.surface, 0.96),
+                padding: 20,
+                backgroundColor: theme.surface,
+                overflow: "hidden",
+                shadowColor: "#121212",
+                shadowOpacity: 0.25,
+                shadowRadius: 20,
+                shadowOffset: { width: 0, height: 10 },
+                elevation: 16,
+                zIndex: 2,
+              }}
+            >
+              <View className="mb-4 flex-row items-center justify-between">
+                <Pressable
+                  className="h-10 w-10 items-center justify-center active:opacity-60"
+                  onPress={() => stepCalendarWithAnim(-1)}
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    pickerView === "years"
+                      ? "Previous years"
+                      : pickerView === "months"
+                        ? "Previous year"
+                        : "Previous month"
+                  }
+                >
+                  <ChevronLeft size={22} color={theme.charcoal} strokeWidth={2.5} />
+                </Pressable>
+                <Pressable
+                  onPress={() => {
+                    if (pickerView === "days") {
+                      setYearPageStart(Math.floor(pickerMonth.getFullYear() / 12) * 12);
+                      setPickerView("years");
+                    } else if (pickerView === "years") {
+                      setPickerView("months");
+                    } else {
+                      setPickerView("days");
+                    }
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel="Select year and month"
+                  className="items-center px-3 py-1 active:opacity-60"
+                >
+                  <Text className="text-[17px] font-extrabold" style={{ color: "#121212" }}>
+                    {pickerView === "years"
+                      ? `${yearPageStart} – ${yearPageStart + 11}`
+                      : pickerView === "months"
+                        ? String(pickerMonth.getFullYear())
+                        : pickerMonth.toLocaleDateString("en-IN", { month: "long", year: "numeric" })}
+                  </Text>
+                  <Text className="mt-0.5 text-[10px]" style={{ color: theme.muted }}>
+                    {pickerView === "years"
+                      ? "Select a year"
+                      : pickerView === "months"
+                        ? "Select a month"
+                        : "Swipe or select a year"}
+                  </Text>
+                </Pressable>
+                <Pressable
+                  className="h-10 w-10 items-center justify-center active:opacity-60"
+                  onPress={() => stepCalendarWithAnim(1)}
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    pickerView === "years"
+                      ? "Next years"
+                      : pickerView === "months"
+                        ? "Next year"
+                        : "Next month"
+                  }
+                >
+                  <ChevronRight size={22} color={theme.charcoal} strokeWidth={2.5} />
+                </Pressable>
+              </View>
+
+              <View style={{ height: CALENDAR_BODY_HEIGHT, justifyContent: "center" }}>
+                {pickerView === "years" ? (
+                  <Animated.View style={calendarGridStyle}>
+                    {[0, 3, 6, 9].map((rowStart) => (
+                      <View key={`year-row-${rowStart}`} className="flex-row">
+                        {[0, 1, 2].map((offset) => {
+                          const year = yearPageStart + rowStart + offset;
+                          const isSelectedYear = year === pickerMonth.getFullYear();
+                          return (
+                            <Pressable
+                              key={year}
+                              onPress={() => {
+                                setPickerMonth(new Date(year, pickerMonth.getMonth(), 1));
+                                setPickerView("months");
+                              }}
+                              style={{ flex: 1, height: 64, alignItems: "center", justifyContent: "center" }}
+                              className="active:opacity-70"
+                            >
+                              <View
+                                className="min-w-[78px] items-center justify-center rounded-2xl px-3 py-2.5"
+                                style={isSelectedYear ? { backgroundColor: theme.charcoal } : undefined}
+                              >
+                                <Text
+                                  className="text-[16px] font-bold"
+                                  style={{ color: isSelectedYear ? theme.surface : "#121212" }}
+                                >
+                                  {year}
+                                </Text>
+                              </View>
+                            </Pressable>
+                          );
+                        })}
+                      </View>
+                    ))}
+                  </Animated.View>
+                ) : pickerView === "months" ? (
+                  <Animated.View style={calendarGridStyle}>
+                    {[0, 3, 6, 9].map((rowStart) => (
+                      <View key={`month-row-${rowStart}`} className="flex-row">
+                        {[0, 1, 2].map((offset) => {
+                          const monthIndex = rowStart + offset;
+                          const isSelectedMonth = monthIndex === pickerMonth.getMonth();
+                          return (
+                            <Pressable
+                              key={MONTH_LABELS[monthIndex]}
+                              onPress={() => {
+                                setPickerMonth(new Date(pickerMonth.getFullYear(), monthIndex, 1));
+                                setPickerView("days");
+                              }}
+                              style={{ flex: 1, height: 64, alignItems: "center", justifyContent: "center" }}
+                              className="active:opacity-70"
+                            >
+                              <View
+                                className="min-w-[78px] items-center justify-center rounded-2xl px-3 py-2.5"
+                                style={isSelectedMonth ? { backgroundColor: theme.charcoal } : undefined}
+                              >
+                                <Text
+                                  className="text-[16px] font-bold"
+                                  style={{ color: isSelectedMonth ? theme.surface : "#121212" }}
+                                >
+                                  {MONTH_LABELS[monthIndex]}
+                                </Text>
+                              </View>
+                            </Pressable>
+                          );
+                        })}
+                      </View>
+                    ))}
+                  </Animated.View>
+                ) : (
+                  <Animated.View style={calendarGridStyle}>
+                    <View className="mb-1 flex-row">
+                      {["S", "M", "T", "W", "T", "F", "S"].map((day, index) => (
                         <Text
-                          className="text-[12px] font-semibold"
-                          style={{ color: selected ? theme.surface : dIdx === 0 ? "#B24C43" : "#121212" }}
+                          key={`${day}-${index}`}
+                          className="py-2 text-center text-[11px] font-extrabold"
+                          style={{ flex: 1, color: index === 0 ? "#B24C43" : theme.muted }}
                         >
                           {day}
                         </Text>
+                      ))}
+                    </View>
+                    {calendarWeeks.map((week, weekIndex) => (
+                      <View key={`week-${weekIndex}`} className="flex-row">
+                        {week.map((day, dayIndex) => {
+                          if (day === null) {
+                            return <View key={`blank-${weekIndex}-${dayIndex}`} style={{ flex: 1, height: 44 }} />;
+                          }
+                          const key = toDateKey(new Date(pickerMonth.getFullYear(), pickerMonth.getMonth(), day));
+                          const selected = key === (pickerTarget === "end" ? draftEnd : draftStart);
+                          const isSunday = dayIndex === 0;
+                          return (
+                            <Pressable
+                              key={key}
+                              style={{ flex: 1, height: 44, alignItems: "center", justifyContent: "center" }}
+                              onPress={() => {
+                                setCustomError(null);
+                                if (pickerTarget === "start") setDraftStart(key);
+                                else setDraftEnd(key);
+                                setActiveModal("custom_date");
+                              }}
+                              accessibilityRole="button"
+                              accessibilityLabel={key}
+                            >
+                              <View
+                                className="h-9 w-9 items-center justify-center rounded-full"
+                                style={{ backgroundColor: selected ? theme.charcoal : "transparent" }}
+                              >
+                                <Text
+                                  className="text-[13px] font-semibold"
+                                  style={{ color: selected ? theme.surface : isSunday ? "#B24C43" : "#121212" }}
+                                >
+                                  {day}
+                                </Text>
+                              </View>
+                            </Pressable>
+                          );
+                        })}
                       </View>
-                    </Pressable>
-                  );
-                })}
+                    ))}
+                  </Animated.View>
+                )}
               </View>
-            ))}
-          </View>
+
+              <View className="mt-4 flex-row justify-between">
+                <Pressable
+                  className="rounded-xl px-4 py-3"
+                  style={{ backgroundColor: theme.mid }}
+                  onPress={() => {
+                    setCustomError(null);
+                    if (pickerTarget === "start") setDraftStart(todayKey);
+                    else setDraftEnd(todayKey);
+                    setPickerMonth(new Date(new Date().getFullYear(), new Date().getMonth(), 1));
+                    setPickerView("days");
+                    setActiveModal("custom_date");
+                  }}
+                >
+                  <Text className="text-[12px] font-bold" style={{ color: "#121212" }}>Today</Text>
+                </Pressable>
+                <Pressable
+                  className="rounded-xl px-5 py-3"
+                  style={{ backgroundColor: theme.charcoal }}
+                  onPress={() => {
+                    if (pickerView !== "days") setPickerView("days");
+                    else setActiveModal("custom_date");
+                  }}
+                >
+                  <Text className="text-[12px] font-bold" style={{ color: theme.surface }}>Done</Text>
+                </Pressable>
+              </View>
+            </View>
+            </GestureDetector>
+          )}
         </View>
-      </Modal>
-      </ScrollView>
+      ) : null}
     </View>
   );
 }
@@ -1486,7 +2082,7 @@ function GoalMountainSummitChart({
       const ratio = goal.durationDays / maxDays;
       const peakH = minPeakH + ratio * (maxPeakH - minPeakH);
       const y = baseY - peakH;
-      const labelOnLeft = !isScrollable && x > width * 0.62;
+      const labelOnLeft = x > width - 108;
       return {
         id: goal.id,
         name: goal.name,
@@ -1497,7 +2093,7 @@ function GoalMountainSummitChart({
         span: Math.max(38, Math.min(72, 42 + ratio * 28)),
       };
     });
-  }, [achievedGoals, isScrollable, width]);
+  }, [achievedGoals, width]);
 
   const svgNode = (
     <Svg width={isScrollable ? width : "100%"} height={height} viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="xMidYMax slice">
@@ -1629,8 +2225,10 @@ interface BranchSegment {
 /** Streaks Plant Garden visualization — grows organically from seed -> plant -> branching tree with no +N cap label */
 function StreakPlantGardenChart({
   plants,
+  isFiltered = false,
 }: {
   plants: { id: string; name: string; streak: number; checkedInToday: boolean }[];
+  isFiltered?: boolean;
 }) {
   const theme = useTheme();
   const isScrollable = plants.length > 3;
@@ -1889,7 +2487,9 @@ function StreakPlantGardenChart({
 
       <Text className="mt-1.5 text-center text-[11px] font-semibold" style={{ color: theme.muted }}>
         {plants.length === 0
-          ? "Create a streak to plant your first seed."
+          ? isFiltered
+            ? "No streaks match this range."
+            : "Create a streak to plant your first seed."
           : "1 leaf = 1 day · grows taller with branches from 20+ days"}
       </Text>
     </View>
